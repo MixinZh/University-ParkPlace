@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1F4C5B7B2C4A001100A00001 /* AggieParkPlaceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B7A2C4A001100A00001 /* AggieParkPlaceApp.swift */; };
 		1F4C5B7D2C4A001100A00001 /* TicketManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B7C2C4A001100A00001 /* TicketManager.swift */; };
+		1F4C5B862C4A001100A00001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1F4C5B872C4A001100A00001 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -16,6 +17,7 @@
 		1F4C5B7A2C4A001100A00001 /* AggieParkPlaceApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlaceApp.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5B7C2C4A001100A00001 /* TicketManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TicketManager.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = AggieParkPlace/Info.plist; sourceTree = SOURCE_ROOT; };
+		1F4C5B872C4A001100A00001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = AggieParkPlace/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -51,6 +53,7 @@
 				1F4C5B7A2C4A001100A00001 /* AggieParkPlaceApp.swift */,
 				1F4C5B7C2C4A001100A00001 /* TicketManager.swift */,
 				1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */,
+				1F4C5B872C4A001100A00001 /* Assets.xcassets */,
 			);
 			name = "";
 			sourceTree = "<group>";
@@ -113,6 +116,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1F4C5B862C4A001100A00001 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -249,6 +253,7 @@
 		1F4C5B842C4A001100A00001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -275,6 +280,7 @@
 		1F4C5B852C4A001100A00001 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
