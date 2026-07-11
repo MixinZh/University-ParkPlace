@@ -24,7 +24,7 @@ import FirebaseFirestoreSwift
 
 struct TicketReport: Identifiable, Codable {
     @DocumentID var id: String?
-    let location: GeoPoint
+    let location: FirebaseFirestore.GeoPoint
     let timestamp: Date
     let reporterID: String
     
@@ -131,7 +131,7 @@ final class TicketManager: ObservableObject {
         // report past the 30-min cutoff, and write as a dictionary because
         // FieldValue.serverTimestamp() can't sit in a `Date` Codable field.
         let data: [String: Any] = [
-            "location": GeoPoint(latitude: location.latitude, longitude: location.longitude),
+            "location": FirebaseFirestore.GeoPoint(latitude: location.latitude, longitude: location.longitude),
             "timestamp": FieldValue.serverTimestamp(),
             "reporterID": localReporterID,
             "campus": campusID,
