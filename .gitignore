@@ -25,6 +25,9 @@ Package.pins
 Package.resolved
 .swiftpm/
 
+# Local isolated Codex worktrees
+.worktrees/
+
 # CocoaPods (if added later)
 Pods/
 
