@@ -22,10 +22,8 @@ import Foundation
 import FirebaseCore
 #endif
 
-// Narrower geofence + search box focused on campus core
-private let desiredGeofenceRadius: CLLocationDistance = 175
-private let desiredCampusSentinelRadius: CLLocationDistance = 2_500
-private let maxActiveGeofences = 19
+// Search box focused on campus core. Region radii/caps live in the deterministic
+// shared policy used by both the app adapter and its tests.
 private let campusCenter = CLLocationCoordinate2D(latitude: 38.5390, longitude: -121.7500)
 
 private let campusLatRange = 38.528...38.555                   // was 38.50...38.57
@@ -42,28 +40,6 @@ struct Lot: Identifiable {
     let name: String
     let coordinate: CLLocationCoordinate2D
     let distance: CLLocationDistance
-}
-
-private struct SeededParkingLot {
-    let name: String
-    let coordinate: CLLocationCoordinate2D
-    let alwaysMonitor: Bool
-}
-
-// UC Davis Campus Map parking markers. MKLocalSearch can omit campus-owned
-// lots, so use these as the deterministic candidate pool and only use search as
-// supplemental data. The shared catalog is the sole source of seeded names and
-// coordinates; P 56A retains its existing pinned behavior until persistent
-// coverage replaces that compatibility path.
-private let seededUCDavisParkingLots: [SeededParkingLot] = UCDavisParkingCatalog.sites.map { site in
-    SeededParkingLot(
-        name: site.name,
-        coordinate: CLLocationCoordinate2D(
-            latitude: site.coordinate.latitude,
-            longitude: site.coordinate.longitude
-        ),
-        alwaysMonitor: UCDavisParkingCatalog.legacyAlwaysMonitoredSiteIDs.contains(site.id)
-    )
 }
 
 @main
@@ -1009,7 +985,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Initialize the singleton and its CLLocationManager synchronously on
+        // the main launch thread before any asynchronous notification callback
+        // can become the first accessor.
+        let geoManager = GeoManager.shared
         let center = UNUserNotificationCenter.current()
+        let launchContext: LocationLaunchContext = launchOptions?[.location] == nil
+            ? .foreground
+            : .backgroundLocation
         center.delegate = notif
         NotificationHandler.registerCategories(center)
 
@@ -1017,26 +1000,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         configureOptionalFirebase()
         TicketManager.shared.bootstrapIfNeeded()
 
-        // Only prompt if the user hasn't been asked yet; otherwise just sync the current status.
-        center.getNotificationSettings { settings in
-            if settings.authorizationStatus == .notDetermined {
-                center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-                    GeoManager.shared.updateNotificationAuthFromPrompt(granted: granted, error: error)
-                }
-            } else {
-                let granted = (settings.authorizationStatus == .authorized
-                            || settings.authorizationStatus == .provisional
-                            || settings.authorizationStatus == .ephemeral)
-                GeoManager.shared.updateNotificationAuthFromPrompt(granted: granted, error: nil)
-            }
-        }
+        // A Core Location relaunch must be prompt-free. iOS may wake the process
+        // without UI, so defer first-time notification authorization until a
+        // foreground launch.
+        geoManager.checkNotificationAuthorization(context: launchContext)
 
         // Background location launch: GeoManager.shared.lm already has its
         // delegate set in init(), so it receives pending region callbacks.
         // A second CLLocationManager here would just duplicate them.
-        if launchOptions?[.location] != nil {
-            GeoManager.shared.ensureSentinelArmed()
-            GeoManager.shared.requestSentinelState()
+        if launchContext == .backgroundLocation {
+            geoManager.resumeForBackgroundLocationLaunch()
         }
         return true
     }
@@ -1054,10 +1027,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 // MARK: - Location / Geofencing (permission-safe)
-final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, LocationLifecycleActionApplying {
     static let shared = GeoManager() // Make it a singleton
     
-    private let lm = CLLocationManager()
+    private let lm: CLLocationManager
     @Published var statusText: String = "Requesting location permission…"
     @Published var lots: [Lot] = []
     @Published var needsSettingsHop: Bool = false
@@ -1065,7 +1038,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var needsAlwaysUpgrade: Bool = false
     @Published var notificationDenied: Bool = false
     @Published var isSearching: Bool = false
-    private var _isSearchingBacking = false
+    @Published private(set) var coverageUncoveredLotNames: [String] = []
     @Published var payFlowActive: Bool = false   // show in-app controls when a chain is active
     @Published var paidToday: Bool = false
 
@@ -1076,17 +1049,17 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         maxHorizontalAccuracy: 100
     )
     private var _precisionModeActive = false
-    private var _regionApplyToken: UInt64 = 0
+    private let dynamicSearchGate = DynamicSearchGate()
+    private let notificationAuthorizationRequestGate = NotificationAuthorizationRequestGate()
+    private var pendingLifecycleStateRequestIDs = Set<String>()
+    private var desiredRegionDescriptors: [RegionDescriptor] = []
+    private var backgroundRecoveryOnly = false
 #if DEBUG
     private var _locationSampleRejectionHook: ((LocationSampleRejection) -> Void)?
 #endif
     private var precisionModeActive: Bool {
         get { stateLock.lock(); defer { stateLock.unlock() }; return _precisionModeActive }
         set { stateLock.lock(); defer { stateLock.unlock() }; _precisionModeActive = newValue }
-    }
-    private var regionApplyToken: UInt64 {
-        get { stateLock.lock(); defer { stateLock.unlock() }; return _regionApplyToken }
-        set { stateLock.lock(); defer { stateLock.unlock() }; _regionApplyToken = newValue }
     }
 #if DEBUG
     var locationSampleRejectionHook: ((LocationSampleRejection) -> Void)? {
@@ -1119,7 +1092,6 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let excludedCoordinates = [
         CLLocationCoordinate2D(latitude: 38.547401850985445, longitude: -121.76088731557454)
     ]
-    private var monitoredSentinel: CLCircularRegion?
     private let showPrecisionStatusUI = false
 
     // MARK: - Campus sentinel (always-armed wake region)
@@ -1129,8 +1101,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         // Cover west-campus lots when the device supports a wider monitored
         // region. Some devices cap this near 1 km, so pinned lot regions below
         // still provide coverage for known missing lots.
-        let maxRadius = lm.maximumRegionMonitoringDistance
-        let radius = maxRadius > 0 ? min(maxRadius, desiredCampusSentinelRadius) : desiredCampusSentinelRadius
+        let radius = RegionRadiusPolicy.effectiveSentinelRadius(
+            deviceMaximum: lm.maximumRegionMonitoringDistance
+        )
         let r = CLCircularRegion(center: campusCenter,
                                  radius: radius,
                                  identifier: Self.campusSentinelID)
@@ -1138,29 +1111,6 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         r.notifyOnExit = false
         return r
     }
-
-    /// Ask CL for current sentinel state (used on background wakes)
-    func requestSentinelState() {
-        // Always cross-check the cached `monitoredSentinel` against
-        // `lm.monitoredRegions` — iOS can drop a monitored region under
-        // memory pressure, in which case `requestState` against a stale
-        // reference silently returns nothing.
-        if let active = lm.monitoredRegions
-            .first(where: { $0.identifier == Self.campusSentinelID }) as? CLCircularRegion {
-            monitoredSentinel = active
-            lm.requestState(for: active)
-            return
-        }
-        // Sentinel was dropped (or never armed). Re-arm and request again.
-        // ensureSentinelArmed always assigns monitoredSentinel before
-        // returning, so no extra unwrap is needed afterwards.
-        monitoredSentinel = nil
-        ensureSentinelArmed()
-        if let sentinel = monitoredSentinel {
-            lm.requestState(for: sentinel)
-        }
-    }
-
 
     private let campusGateMeters: CLLocationDistance = 15_000 // 15 km
 
@@ -1206,7 +1156,17 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     private struct ParkingCandidate {
         let region: CLCircularRegion
         let name: String
-        let alwaysMonitor: Bool
+
+        var site: ParkingSite {
+            ParkingSite(
+                id: region.identifier,
+                name: name,
+                coordinate: GeoPoint(
+                    latitude: region.center.latitude,
+                    longitude: region.center.longitude
+                )
+            )
+        }
     }
     private func setStatus(_ s: String) {
         onMain { if self.statusText != s { self.statusText = s } }
@@ -1214,6 +1174,8 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // Make the initializer private so only the singleton can be created
     private override init() {
+        precondition(Thread.isMainThread, "GeoManager must be initialized on the main thread")
+        lm = CLLocationManager()
         super.init()
         lm.delegate = self  // Set early so background launches receive events
         cachedMaxRegionRadius = lm.maximumRegionMonitoringDistance
@@ -1224,36 +1186,67 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
-    // Dedupe by ~10 m grid to avoid near-duplicates
-    private func key(_ c: CLLocationCoordinate2D) -> String {
-        let lat = (c.latitude * 1e4).rounded() / 1e4
-        let lon = (c.longitude * 1e4).rounded() / 1e4
-        return "\(lat),\(lon)"
+    private func dynamicRegionID(_ coordinate: CLLocationCoordinate2D) -> String {
+        let latitudeE4 = Int((coordinate.latitude * 10_000).rounded())
+        let longitudeE4 = Int((coordinate.longitude * 10_000).rounded())
+        return "parking.dynamic.\(latitudeE4).\(longitudeE4)"
     }
 
     private func regionRadius() -> CLLocationDistance {
-        cachedMaxRegionRadius > 0 ? min(cachedMaxRegionRadius, desiredGeofenceRadius) : desiredGeofenceRadius
+        RegionRadiusPolicy.effectiveLotRadius(deviceMaximum: cachedMaxRegionRadius)
     }
 
-    private func makeParkingRegion(center: CLLocationCoordinate2D) -> CLCircularRegion {
-        let region = CLCircularRegion(center: center, radius: regionRadius(), identifier: key(center))
+    private func makeParkingRegion(
+        center: CLLocationCoordinate2D,
+        identifier: String? = nil
+    ) -> CLCircularRegion {
+        let region = CLCircularRegion(
+            center: center,
+            radius: regionRadius(),
+            identifier: identifier ?? dynamicRegionID(center)
+        )
         region.notifyOnEntry = true
         region.notifyOnExit = true
         return region
     }
 
-    private func seededParkingCandidates() -> [ParkingCandidate] {
-        seededUCDavisParkingLots.compactMap { lot in
-            let c = lot.coordinate
-            guard campusLatRange.contains(c.latitude),
-                  campusLonRange.contains(c.longitude),
-                  !isExcluded(c) else { return nil }
-            return ParkingCandidate(region: makeParkingRegion(center: c), name: lot.name, alwaysMonitor: lot.alwaysMonitor)
+    private func persistentCoveragePlan() -> ParkingCoveragePlan {
+        ParkingCoveragePlanner.plan(
+            sites: UCDavisParkingCatalog.sites,
+            radiusMeters: regionRadius(),
+            budget: 16
+        )
+    }
+
+    private func persistentRegionDescriptors(
+        plan: ParkingCoveragePlan? = nil
+    ) -> [RegionDescriptor] {
+        let plan = plan ?? persistentCoveragePlan()
+        return plan.anchors.map { site in
+            RegionDescriptor(
+                id: site.id,
+                center: site.coordinate,
+                radius: regionRadius(),
+                notifyOnEntry: true,
+                notifyOnExit: true,
+                role: .persistentLot
+            )
         }
     }
 
-    private func seededParkingRegionIDs() -> Set<String> {
-        Set(seededUCDavisParkingLots.filter(\.alwaysMonitor).map { key($0.coordinate) })
+    private func sentinelDescriptor() -> RegionDescriptor {
+        let sentinel = campusSentinel()
+        return RegionDescriptor(
+            id: sentinel.identifier,
+            center: GeoPoint(
+                latitude: sentinel.center.latitude,
+                longitude: sentinel.center.longitude
+            ),
+            radius: sentinel.radius,
+            notifyOnEntry: sentinel.notifyOnEntry,
+            notifyOnExit: sentinel.notifyOnExit,
+            role: .sentinel
+        )
     }
 
     private func nearestEnteredLotRegion(
@@ -1287,52 +1280,150 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         return true
     }
 
-    private func ensureSeededParkingRegionsArmed() {
-        let work = {
-            var alreadyMonitored = Set(self.lm.monitoredRegions.map { $0.identifier })
-            // Reserve room for the campus sentinel + dynamic regions added later
-            // by applyMonitoredRegions. Apple caps total regions at 20 per app.
-            for candidate in self.seededParkingCandidates()
-            where candidate.alwaysMonitor && alreadyMonitored.insert(candidate.region.identifier).inserted {
-                guard alreadyMonitored.count <= maxActiveGeofences else { break }
-                self.lm.startMonitoring(for: candidate.region)
-            }
-        }
-        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    private func circularRegion(from descriptor: RegionDescriptor) -> CLCircularRegion {
+        let region = CLCircularRegion(
+            center: CLLocationCoordinate2D(
+                latitude: descriptor.center.latitude,
+                longitude: descriptor.center.longitude
+            ),
+            radius: descriptor.radius,
+            identifier: descriptor.id
+        )
+        region.notifyOnEntry = descriptor.notifyOnEntry
+        region.notifyOnExit = descriptor.notifyOnExit
+        return region
     }
 
-    private func mergeSeededCandidates(with dynamicCandidates: [ParkingCandidate]) -> [ParkingCandidate] {
-        var merged = seededParkingCandidates()
-        for candidate in dynamicCandidates {
-            let candidateCenter = CLLocation(
-                latitude: candidate.region.center.latitude,
-                longitude: candidate.region.center.longitude
-            )
-            let alreadyCovered = merged.contains { existing in
-                if existing.region.identifier == candidate.region.identifier { return true }
-                let existingCenter = CLLocation(
-                    latitude: existing.region.center.latitude,
-                    longitude: existing.region.center.longitude
-                )
-                return candidateCenter.distance(from: existingCenter) < 40
-            }
-            if !alreadyCovered { merged.append(candidate) }
+    private func descriptor(from region: CLCircularRegion) -> RegionDescriptor? {
+        guard let role = RegionIdentifierClassifier.role(for: region.identifier) else { return nil }
+        return RegionDescriptor(
+            id: region.identifier,
+            center: GeoPoint(
+                latitude: region.center.latitude,
+                longitude: region.center.longitude
+            ),
+            radius: region.radius,
+            notifyOnEntry: region.notifyOnEntry,
+            notifyOnExit: region.notifyOnExit,
+            role: role
+        )
+    }
+
+    @discardableResult
+    private func applyRegionReconciliation(
+        desired: [RegionDescriptor],
+        requestUnchangedState: Bool
+    ) -> Set<String> {
+        dispatchPrecondition(condition: .onQueue(.main))
+
+        let monitored = Array(lm.monitoredRegions)
+        let existingDescriptors = monitored.compactMap { region -> RegionDescriptor? in
+            guard let circular = region as? CLCircularRegion else { return nil }
+            return descriptor(from: circular)
         }
-        return merged
+        let reconciliation = RegionReconciler.reconcile(
+            existing: existingDescriptors,
+            desired: desired
+        )
+        let stopIDs = Set(reconciliation.stops)
+        desiredRegionDescriptors = desired
+
+        // Stop first so migration from coordinate IDs and mismatched radii can
+        // never transiently exceed Core Location's 20-region quota. Unknown and
+        // non-circular regions are obsolete too and still consume that quota.
+        for region in monitored {
+            let isKnownCircular = (region as? CLCircularRegion).flatMap {
+                descriptor(from: $0)
+            } != nil
+            if !isKnownCircular || stopIDs.contains(region.identifier) {
+                lm.stopMonitoring(for: region)
+            }
+        }
+
+        for descriptor in reconciliation.starts {
+            lm.startMonitoring(for: circularRegion(from: descriptor))
+        }
+
+        let unchangedIDs = RegionStateRequestPolicy.unchangedIDs(
+            desired: desired,
+            reconciliation: reconciliation,
+            includeSentinel: true
+        )
+        if requestUnchangedState {
+            let directRequestIDs = RegionStateRequestPolicy.unchangedIDs(
+                desired: desired,
+                reconciliation: reconciliation,
+                includeSentinel: false
+            )
+            for region in lm.monitoredRegions where directRequestIDs.contains(region.identifier) {
+                lm.requestState(for: region)
+            }
+        }
+        return unchangedIDs
+    }
+
+    private func desiredPersistentRegions(
+        plan: ParkingCoveragePlan? = nil
+    ) -> [RegionDescriptor] {
+        DesiredRegionSetBuilder.build(
+            sentinel: sentinelDescriptor(),
+            persistent: persistentRegionDescriptors(plan: plan),
+            dynamic: [],
+            limit: 20
+        )
+    }
+
+    @discardableResult
+    private func reconcilePersistentRegions(
+        requestUnchangedState: Bool
+    ) -> Set<String> {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let plan = persistentCoveragePlan()
+        let unchanged = applyRegionReconciliation(
+            desired: desiredPersistentRegions(plan: plan),
+            requestUnchangedState: requestUnchangedState
+        )
+        publishCoverageStatus(plan: plan, completeText: "Monitoring all seeded UC Davis lots")
+        return unchanged
+    }
+
+    private func publishCoverageStatus(
+        plan: ParkingCoveragePlan,
+        completeText: String
+    ) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        switch plan.status {
+        case .complete:
+            coverageUncoveredLotNames = []
+            setStatus(completeText)
+        case .degraded(let names):
+            let boundedNames = CoverageDisclosurePolicy.publishedNames(from: names)
+            coverageUncoveredLotNames = boundedNames
+            let suffix = boundedNames.isEmpty ? "" : " Uncovered: \(boundedNames.joined(separator: ", "))."
+            setStatus("Coverage degraded: \(names.count) seeded lots are outside the current region budget.\(suffix)")
+        }
     }
     
     // ---- Entry point ----
     func bootstrap() {
-        lm.pausesLocationUpdatesAutomatically = true
-        updatePermissionLabel()
-        checkAuthorizationAndProceed()
-        checkNotificationAuthorization()
-        syncPaidState()
+        let work = {
+            self.lm.pausesLocationUpdatesAutomatically = true
+            // A SwiftUI scene can be constructed for a background location
+            // launch. Resolve the live application state so that appearance is
+            // foreground intent only once the process is no longer background.
+            let context = self.lifecycleContext(for: .userInterfaceAppeared)
+            self.executeLifecycle(context: context)
+            self.checkNotificationAuthorization(context: context)
+            self.syncPaidState()
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
     func handleForegroundRefresh() {
-        checkAuthorizationAndProceed()
-        checkNotificationAuthorization()
+        // willEnterForeground is definitive user-visible intent even before
+        // UIApplication reports the final active state.
+        executeLifecycle(context: .foreground)
+        checkNotificationAuthorization(context: .foreground)
         syncPaidState()
     }
 
@@ -1400,9 +1491,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     
     private func stopAllRegions(except ids: Set<String> = []) {
         let work = {
-            // Bump token so any in-flight applyMonitoredRegions bails.
-            self.regionApplyToken &+= 1
-            let toStop = Array(self.lm.monitoredRegions.compactMap { $0 as? CLCircularRegion })
+            self.dynamicSearchGate.invalidate()
+            self.desiredRegionDescriptors.removeAll { !ids.contains($0.id) }
+            let toStop = Array(self.lm.monitoredRegions)
                 .filter { !ids.contains($0.identifier) }
             for region in toStop { self.lm.stopMonitoring(for: region) }
         }
@@ -1463,9 +1554,11 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func stopPrecisionMode() {
         let doStop = { [self] in
-            guard self.precisionModeActive else { return }
+            let wasActive = self.precisionModeActive
             self.precisionStopWorkItem?.cancel()
             self.precisionStopWorkItem = nil
+            self.foregroundFixBurstWorkItem?.cancel()
+            self.foregroundFixBurstWorkItem = nil
             self.lm.stopUpdatingLocation()
             self.lm.allowsBackgroundLocationUpdates = false
             self.lm.pausesLocationUpdatesAutomatically = true
@@ -1473,9 +1566,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             self.lm.distanceFilter = kCLDistanceFilterNone
             self.precisionModeActive = false
 
-            if self.showPrecisionStatusUI {
+            if wasActive && self.showPrecisionStatusUI {
                 self.setStatus("Precision mode ended")
-            } else {
+            } else if wasActive {
                 #if DEBUG
                 print("[Precision] end")
                 #endif
@@ -1540,17 +1633,36 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     
-    // GeoManager
-    func checkNotificationAuthorization() {
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
+    func checkNotificationAuthorization(context requestedContext: LocationLaunchContext) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { [weak self] settings in
+            guard let self else { return }
             self.onMain {
-                let allowed: Bool
-                switch settings.authorizationStatus {
-                case .authorized, .provisional, .ephemeral: allowed = true
-                default: allowed = false
+                // A foreground check can complete after the app moved to the
+                // background. Re-evaluate before prompting; an explicit
+                // background launch remains background even while inactive.
+                let currentContext: LocationLaunchContext
+                if requestedContext == .backgroundLocation {
+                    currentContext = .backgroundLocation
+                } else {
+                    currentContext = self.lifecycleContext(for: .userInterfaceAppeared)
                 }
-                self.notificationDenied = !allowed
-                if !allowed { self.setStatus("Notifications are off or quiet. Enable alerts in Settings to get entry reminders.") }
+
+                switch settings.authorizationStatus {
+                case .notDetermined:
+                    guard self.notificationAuthorizationRequestGate.beginIfAllowed(
+                        context: currentContext
+                    ) else { return }
+                    center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+                        self.notificationAuthorizationRequestGate.finish()
+                        self.updateNotificationAuthFromPrompt(granted: granted, error: error)
+                    }
+                case .authorized, .provisional, .ephemeral:
+                    self.notificationDenied = false
+                default:
+                    self.notificationDenied = true
+                    self.setStatus("Notifications are off or quiet. Enable alerts in Settings to get entry reminders.")
+                }
             }
         }
     }
@@ -1569,50 +1681,122 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
-    func ensureSentinelArmed() {
-        // If already monitoring, cache the instance and return
-        if let s = lm.monitoredRegions
-            .first(where: { $0.identifier == Self.campusSentinelID }) as? CLCircularRegion {
-            monitoredSentinel = s
-            return
-        }
-        // Otherwise start and retain
-        let r = campusSentinel()
-        lm.startMonitoring(for: r)
-        monitoredSentinel = r
+    // Centralized permission and lifecycle logic. The entire plan executes on
+    // main so stop/start ordering and @Published writes are serialized with
+    // Core Location delegate delivery.
+    func checkAuthorizationAndProceed() {
+        executeLifecycle(context: .foreground)
     }
 
-    
-    // Centralized permission logic
-    func checkAuthorizationAndProceed() {
-        updatePermissionLabel()
+    func resumeForBackgroundLocationLaunch() {
+        executeLifecycle(context: .backgroundLocation)
+    }
+
+    private func executeLifecycle(context: LocationLaunchContext) {
+        let work = {
+            self.backgroundRecoveryOnly = context == .backgroundLocation
+            self.updatePermissionLabel()
+            let plan = LocationLifecyclePlanner.plan(
+                context: context,
+                authorization: self.lifecycleAuthorization,
+                regionMonitoringAvailable: CLLocationManager.isMonitoringAvailable(
+                    for: CLCircularRegion.self
+                ),
+                significantChangesAvailable: CLLocationManager.significantLocationChangeMonitoringAvailable()
+            )
+            LocationLifecycleExecutor.execute(plan, using: self)
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private func executeLifecycle(event: LocationLifecycleEvent) {
+        let work = {
+            let context = self.lifecycleContext(for: event)
+            self.executeLifecycle(context: context)
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private func lifecycleContext(for event: LocationLifecycleEvent) -> LocationLaunchContext {
+        dispatchPrecondition(condition: .onQueue(.main))
+        return LocationLaunchContextResolver.resolve(
+            event: event,
+            backgroundRecoveryOnly: backgroundRecoveryOnly,
+            applicationState: lifecycleApplicationState
+        )
+    }
+
+    private var lifecycleApplicationState: LocationApplicationState {
+        switch UIApplication.shared.applicationState {
+        case .active: return .active
+        case .inactive: return .inactive
+        case .background: return .background
+        @unknown default: return .background
+        }
+    }
+
+    private var lifecycleAuthorization: LocationAuthorization {
         switch lm.authorizationStatus {
-        case .notDetermined:
-            onMain {
-                self.setStatus("Requesting permission…")
-                self.needsSettingsHop = false
-            }
+        case .notDetermined: return .notDetermined
+        case .authorizedWhenInUse: return .whenInUse
+        case .authorizedAlways: return .always
+        case .denied: return .denied
+        case .restricted: return .restricted
+        @unknown default: return .restricted
+        }
+    }
+
+    func apply(_ action: LocationLifecycleAction) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        switch action {
+        case .stopSignificantChanges:
+            lm.stopMonitoringSignificantLocationChanges()
+        case .stopPrecisionMode:
+            stopPrecisionMode()
+        case .requestWhenInUse:
+            needsSettingsHop = false
+            setStatus("Requesting permission…")
             lm.requestWhenInUseAuthorization()
-
-        case .authorizedWhenInUse:
-            onMain { self.needsSettingsHop = false }
-            startServices()
-            maybeRequestAlwaysUpgrade() // Now only called in the correct context
-
-        case .authorizedAlways:
-            onMain { self.needsSettingsHop = false }
-            startServices() // No upgrade needed, just start services
-
-        case .denied, .restricted:
-            onMain {
-                self.needsSettingsHop = true
-                self.setStatus("Location denied. Open Settings to enable Ask Next Time, While Using, or Always.")
+        case .requestAlwaysUpgrade:
+            needsSettingsHop = false
+            maybeRequestAlwaysUpgrade()
+        case .startSignificantChanges:
+            needsSettingsHop = false
+            lm.activityType = .automotiveNavigation
+            lm.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            lm.startMonitoringSignificantLocationChanges()
+        case .reconcilePersistentRegions:
+            pendingLifecycleStateRequestIDs = reconcilePersistentRegions(
+                requestUnchangedState: false
+            )
+        case .requestRegionStates:
+            let ids = pendingLifecycleStateRequestIDs
+            pendingLifecycleStateRequestIDs = []
+            for region in lm.monitoredRegions where ids.contains(region.identifier) {
+                lm.requestState(for: region)
             }
-            stopServices()
+        case .startForegroundFixBurst:
+            lm.requestLocation()
+            startForegroundFixBurst(duration: 30)
+        case .refreshRegions:
+            setStatus("Location ready. Refreshing UC Davis lots…")
+            refreshLotsAndRegions(context: .foreground)
+        case .reportRegionMonitoringUnavailable:
+            setStatus("Region monitoring unavailable on this device.")
+        case .stopAllServices:
+            dynamicSearchGate.invalidate()
+            isSearching = false
+            stopPrecisionMode()
+            lm.stopMonitoringSignificantLocationChanges()
+            stopAllRegions()
             clearData()
-
-        @unknown default:
-            onMain { self.setStatus("Unknown authorization state.") }
+            needsSettingsHop = false
+            if lifecycleAuthorization == .restricted {
+                setStatus("Location access is restricted by device policy.")
+            }
+        case .offerSettingsRepair:
+            needsSettingsHop = true
+            setStatus("Location denied. Open Settings to enable Ask Next Time, While Using, or Always.")
         }
     }
 
@@ -1620,44 +1804,13 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         onMain { self.statusText = "Monitoring failed: \(error.localizedDescription)" }
     }
 
-    private func stopServices() {
-        lm.stopUpdatingLocation()
-        lm.stopMonitoringSignificantLocationChanges()
-        stopAllRegions()
-    }
-
     private func clearData() {
         onMain { self.lots = [] }
     }
 
-    private func startServices() {
-        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else {
-            onMain { self.statusText = "Region monitoring unavailable on this device." }
-            return
-        }
-        lm.activityType = .automotiveNavigation
-        lm.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        lm.startMonitoringSignificantLocationChanges()
-        lm.requestLocation()
-
-        // Force fresh fixes on foreground entry. `requestLocation()` may
-        // return a cached fix from the drive in (iOS chooses), and SLC
-        // updates don't fire while parked — so without this burst the
-        // recovery path runs against a stale anchor and never detects
-        // "I'm already in a lot".
-        startForegroundFixBurst(duration: 30)
-
-        // 🔹 Always ensure the sentinel is armed
-        ensureSentinelArmed()
-        ensureSeededParkingRegionsArmed()
-
-        self.setStatus("Location ready. Refreshing UC Davis lots…")
-        refreshLotsAndRegions()
-    }
-
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        checkAuthorizationAndProceed()
+        executeLifecycle(event: .authorizationChanged)
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -1685,15 +1838,16 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             currentLocation.distance(from: location(from: $0)) >= reshuffleThresholdMeters
         } ?? false
 
-        // Only trigger a refresh when not already searching.
-        // Read the thread-safe backing bool because this delegate callback
-        // can fire on any thread.
-        let currentlySearching: Bool = {
-            stateLock.lock(); defer { stateLock.unlock() }
-            return _isSearchingBacking
-        }()
+        // DynamicSearchGate serializes this read with every completion and
+        // far-away invalidation, even if Core Location calls back off-main.
+        let currentlySearching = dynamicSearchGate.isSearching
         if !currentlySearching && (isFirstFix || movedFar) {
-            refreshLotsAndRegions()
+            let context = LocationLaunchContextResolver.resolve(
+                event: .regionCallback,
+                backgroundRecoveryOnly: backgroundRecoveryOnly,
+                applicationState: lifecycleApplicationState
+            )
+            refreshLotsAndRegions(context: context)
         }
         let nowInside = freshCoordinate(at: Date()).map {
             activatePayFlowIfAlreadyInsideLot(at: location(from: $0))
@@ -1750,15 +1904,57 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    func locationManager(
+        _ manager: CLLocationManager,
+        didStartMonitoringFor region: CLRegion
+    ) {
+        // New regions are not part of the recovery action's unchanged set.
+        // Request their state only after Core Location confirms registration.
+        onMain {
+            guard let circular = region as? CLCircularRegion,
+                  let started = self.descriptor(from: circular) else { return }
+            let active = manager.monitoredRegions.compactMap { activeRegion -> RegionDescriptor? in
+                guard let activeCircular = activeRegion as? CLCircularRegion else { return nil }
+                return self.descriptor(from: activeCircular)
+            }
+            guard RegionStateRequestPolicy.shouldRequestStartedRegion(
+                started,
+                desired: self.desiredRegionDescriptors,
+                active: active
+            ) else { return }
+            manager.requestState(for: region)
+        }
+    }
+
+    private func handleSentinelPresence(reason: String) {
+        onMain {
+            let context = LocationLaunchContextResolver.resolve(
+                event: .regionCallback,
+                backgroundRecoveryOnly: self.backgroundRecoveryOnly,
+                applicationState: self.lifecycleApplicationState
+            )
+            if context == .backgroundLocation {
+                self.dynamicSearchGate.invalidate()
+                self.isSearching = false
+                // Persistent regions were already reconciled before the
+                // recovery probe. Reconcile defensively without probing the
+                // sentinel again, so its state callback is strictly one-shot.
+                self.reconcilePersistentRegions(requestUnchangedState: true)
+            } else {
+                self.backgroundRecoveryOnly = false
+                self.refreshLotsAndRegions(context: .foreground)
+                self.startPrecisionMode(duration: 90, reason: reason)
+            }
+        }
+    }
+
     func locationManager(_ manager: CLLocationManager,
                          didDetermineState state: CLRegionState,
                          for region: CLRegion) {
         guard let c = region as? CLCircularRegion else { return }
 
         if c.identifier == Self.campusSentinelID, state == .inside {
-            // Woke up and already inside the sentinel → re-arm lots
-            refreshLotsAndRegions()
-            startPrecisionMode(duration: 90, reason: "inside campus sentinel")
+            handleSentinelPresence(reason: "inside campus sentinel")
             return
         }
 
@@ -1775,9 +1971,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
         guard let c = region as? CLCircularRegion else { return }
         if c.identifier == Self.campusSentinelID {
-            // Back near campus → re-arm lot regions now
-            refreshLotsAndRegions()
-            startPrecisionMode(duration: 90, reason: "entered campus sentinel")
+            handleSentinelPresence(reason: "entered campus sentinel")
             return
         }
         GeofenceEventRouter.shared.handleRegionEnter(regionID: c.identifier)
@@ -1826,48 +2020,68 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             guard campusLatRange.contains(coord.latitude),
                   campusLonRange.contains(coord.longitude),
                   !self.isExcluded(coord) else { return nil }
-            return ParkingCandidate(region: self.makeParkingRegion(center: coord), name: name, alwaysMonitor: false)
+            return ParkingCandidate(region: self.makeParkingRegion(center: coord), name: name)
         }
         return candidates.isEmpty ? nil : candidates
     }
 
     // ---- Existing search API ----
-    func refreshLotsAndRegions() {
+    private func refreshLotsAndRegions(context: LocationLaunchContext) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.refreshLotsAndRegions(context: context) }
+            return
+        }
+
+        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else {
+            dynamicSearchGate.invalidate()
+            isSearching = false
+            setStatus("Region monitoring unavailable on this device.")
+            return
+        }
+
         // Defensive: do nothing if not authorized
-            let status = lm.authorizationStatus
-            guard status == .authorizedWhenInUse || status == .authorizedAlways else {
-                onMain {
-                    self.needsSettingsHop = (status == .denied || status == .restricted)
-                    self.setStatus(self.needsSettingsHop
-                        ? "Location denied. Open Settings to enable Ask Next Time, While Using, or Always."
-                        : "Location permission not granted.")
-                    self.lots = []
-                }
-                return
-            }
+        let status = lm.authorizationStatus
+        guard status == .authorizedWhenInUse || status == .authorizedAlways else {
+            needsSettingsHop = status == .denied
+            setStatus(needsSettingsHop
+                ? "Location denied. Open Settings to enable Ask Next Time, While Using, or Always."
+                : "Location permission not granted.")
+            lots = []
+            return
+        }
+
+        if context == .backgroundLocation {
+            dynamicSearchGate.invalidate()
+            isSearching = false
+            reconcilePersistentRegions(requestUnchangedState: true)
+            return
+        }
+
         // A far-campus pause is valid only while its supporting fix is fresh.
         if let currentCoordinate = freshCoordinate(at: Date()),
            !nearCampus(location(from: currentCoordinate)) {
-            // Pause monitoring if too far
-            stopAllRegions(except: Set([Self.campusSentinelID]).union(seededParkingRegionIDs()))
-            ensureSeededParkingRegionsArmed()
-            onMain {
-                self.lots = []
-                self.setStatus("Paused (too far from campus) — sentinel and seeded lots armed")
-            }
+            // Invalidate before reconciliation so an outstanding completion
+            // cannot re-arm dynamic regions between the check and main apply.
+            dynamicSearchGate.invalidate()
+            isSearching = false
+            lots = []
+            let plan = persistentCoveragePlan()
+            applyRegionReconciliation(
+                desired: desiredPersistentRegions(plan: plan),
+                requestUnchangedState: true
+            )
+            publishCoverageStatus(
+                plan: plan,
+                completeText: "Paused (too far from campus) — sentinel and persistent lots armed"
+            )
             return
-            }
+        }
 
-        // Guard against concurrent refreshes using stateLock.
-        let shouldProceed: Bool = {
-            stateLock.lock()
-            defer { stateLock.unlock() }
-            guard !_isSearchingBacking else { return false }
-            _isSearchingBacking = true
-            return true
-        }()
-        guard shouldProceed else { return }
-        onMain { self.isSearching = true }
+        // A manual refresh supersedes an older one; the older generation can no
+        // longer mutate status, cache, regions, or the searching flag.
+        let generation = dynamicSearchGate.beginSearch()
+        guard dynamicSearchGate.accepts(generation) else { return }
+        isSearching = true
 
         let req = MKLocalSearch.Request()
         req.naturalLanguageQuery = "parking"
@@ -1875,40 +2089,33 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
 
         MKLocalSearch(request: req).start { [weak self] result, error in
             guard let self = self else { return }
-            defer {
-                self.stateLock.lock()
-                self._isSearchingBacking = false
-                self.stateLock.unlock()
-                self.onMain { self.isSearching = false }
-            }
+            guard self.dynamicSearchGate.accepts(generation) else { return }
 
             if let error = error {
-                // Fall back to cached results when offline
                 if let cached = self.loadCachedCandidates() {
-                    self.setStatus("Using cached lots (offline)")
-                    self.applyMonitoredRegions(self.mergeSeededCandidates(with: cached))
+                    self.finishDynamicSearch(
+                        generation: generation,
+                        candidates: cached,
+                        cacheFreshResults: false,
+                        completeText: "Monitoring all lots using cached search results"
+                    )
                 } else {
-                    let seeded = self.seededParkingCandidates()
-                    if seeded.isEmpty {
-                        self.setStatus("Search error: \(error.localizedDescription)")
-                    } else {
-                        self.setStatus("Using seeded UC Davis lots")
-                        self.applyMonitoredRegions(seeded)
-                    }
+                    self.finishDynamicSearch(
+                        generation: generation,
+                        candidates: [],
+                        cacheFreshResults: false,
+                        completeText: "Monitoring all seeded lots; search unavailable: \(error.localizedDescription)"
+                    )
                 }
                 return
             }
             guard let items = result?.mapItems, !items.isEmpty else {
-                let seeded = self.seededParkingCandidates()
-                if seeded.isEmpty {
-                    self.onMain {
-                        self.lots = []
-                        self.setStatus("No parking results found.")
-                    }
-                } else {
-                    self.setStatus("Using seeded UC Davis lots")
-                    self.applyMonitoredRegions(seeded)
-                }
+                self.finishDynamicSearch(
+                    generation: generation,
+                    candidates: [],
+                    cacheFreshResults: false,
+                    completeText: "Monitoring all seeded UC Davis lots"
+                )
                 return
             }
 
@@ -1920,127 +2127,136 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
                       !self.isExcluded(c) else { return nil }
 
                 let name = item.name ?? "Parking"
-                return ParkingCandidate(region: self.makeParkingRegion(center: c), name: name, alwaysMonitor: false)
+                return ParkingCandidate(
+                    region: self.makeParkingRegion(center: c),
+                    name: name
+                )
             }
 
-            let mergedCandidates = self.mergeSeededCandidates(with: candidates)
-            self.cacheCandidates(mergedCandidates)
-            // Start/stop monitoring and update UI based on the anchor we chose
-            self.applyMonitoredRegions(mergedCandidates)
+            self.finishDynamicSearch(
+                generation: generation,
+                candidates: candidates,
+                cacheFreshResults: true,
+                completeText: "Monitoring all lots"
+            )
         }
     }
 
-    private func applyMonitoredRegions(_ candidates: [ParkingCandidate]) {
-        // Capture the current token; if stopAllRegions bumps it before we
-        // reach main, we bail out instead of re-registering stale regions.
-        let token = regionApplyToken
+    private func finishDynamicSearch(
+        generation: Int,
+        candidates: [ParkingCandidate],
+        cacheFreshResults: Bool,
+        completeText: String
+    ) {
         onMain {
-            // If a newer stopAllRegions or refresh invalidated our token, bail.
-            guard self.regionApplyToken == token else { return }
-
-            // Selection and application happen together on main so the anchor
-            // is evaluated at the actual moment these regions become active.
-            let anchor = self.freshCoordinate(at: Date()).map { self.location(from: $0) }
-                ?? CLLocation(latitude: campusCenter.latitude, longitude: campusCenter.longitude)
-
-            let pinned = candidates.filter(\.alwaysMonitor).sorted {
-                let d0 = anchor.distance(from: self.location(from: GeoPoint(
-                    latitude: $0.region.center.latitude,
-                    longitude: $0.region.center.longitude
-                )))
-                let d1 = anchor.distance(from: self.location(from: GeoPoint(
-                    latitude: $1.region.center.latitude,
-                    longitude: $1.region.center.longitude
-                )))
-                return d0 < d1
+            guard self.dynamicSearchGate.accepts(generation) else { return }
+            let selected = self.selectedDynamicCandidates(candidates)
+            if cacheFreshResults {
+                guard self.dynamicSearchGate.accepts(generation) else { return }
+                self.cacheCandidates(selected)
             }
+            guard self.dynamicSearchGate.accepts(generation) else { return }
+            self.applyMonitoredRegions(
+                selected,
+                generation: generation,
+                completeText: completeText
+            )
+            guard self.dynamicSearchGate.completeIfCurrent(generation) else { return }
+            self.isSearching = false
+        }
+    }
 
-            // Sort dynamic lots by distance to current anchor after the pinned
-            // campus lots, so verified omissions do not get trimmed by the
-            // 20-region system limit.
-            let dynamic = candidates.filter { !$0.alwaysMonitor }.sorted {
-                let d0 = anchor.distance(from: self.location(from: GeoPoint(
-                    latitude: $0.region.center.latitude,
-                    longitude: $0.region.center.longitude
-                )))
-                let d1 = anchor.distance(from: self.location(from: GeoPoint(
-                    latitude: $1.region.center.latitude,
-                    longitude: $1.region.center.longitude
-                )))
-                return d0 < d1
-            }
-            let sorted = pinned + dynamic
+    private func selectedDynamicCandidates(
+        _ candidates: [ParkingCandidate]
+    ) -> [ParkingCandidate] {
+        let origin = freshCoordinate(at: Date()) ?? GeoPoint(
+            latitude: campusCenter.latitude,
+            longitude: campusCenter.longitude
+        )
+        let persistent = persistentRegionDescriptors()
+        return DynamicRegionCandidateSelector.select(
+            candidates: candidates.map(\.site),
+            origin: origin,
+            persistent: persistent,
+            limit: 3
+        ).map { site in
+            let coordinate = CLLocationCoordinate2D(
+                latitude: site.coordinate.latitude,
+                longitude: site.coordinate.longitude
+            )
+            return ParkingCandidate(
+                region: makeParkingRegion(center: coordinate, identifier: site.id),
+                name: site.name
+            )
+        }
+    }
 
-            var seen = Set<String>()
-            var unique: [ParkingCandidate] = []
-            unique.reserveCapacity(min(sorted.count, maxActiveGeofences))
-            for candidate in sorted {
-                let candidateKey = self.key(candidate.region.center)
-                if seen.insert(candidateKey).inserted { unique.append(candidate) }
-                if unique.count == maxActiveGeofences { break }
-            }
+    private func applyMonitoredRegions(
+        _ dynamicCandidates: [ParkingCandidate],
+        generation: Int,
+        completeText: String
+    ) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard dynamicSearchGate.accepts(generation) else { return }
 
-            let selectedRegions = unique.map(\.region)
-            let newLots: [Lot] = unique.map { candidate in
-                let center = GeoPoint(
-                    latitude: candidate.region.center.latitude,
-                    longitude: candidate.region.center.longitude
+        let plan = persistentCoveragePlan()
+        let persistent = persistentRegionDescriptors(plan: plan)
+        let dynamic = selectedDynamicCandidates(dynamicCandidates).map { candidate in
+            RegionDescriptor(
+                id: candidate.region.identifier,
+                center: candidate.site.coordinate,
+                radius: regionRadius(),
+                notifyOnEntry: true,
+                notifyOnExit: true,
+                role: .dynamicLot
+            )
+        }
+        let desired = DesiredRegionSetBuilder.build(
+            sentinel: sentinelDescriptor(),
+            persistent: persistent,
+            dynamic: dynamic,
+            limit: 20
+        )
+
+        // Generation validation immediately before the main stop/start apply is
+        // the last stale-completion barrier.
+        guard dynamicSearchGate.accepts(generation) else { return }
+        applyRegionReconciliation(desired: desired, requestUnchangedState: true)
+
+        var namesByID: [String: String] = [:]
+        for site in UCDavisParkingCatalog.sites { namesByID[site.id] = site.name }
+        for candidate in dynamicCandidates { namesByID[candidate.region.identifier] = candidate.name }
+        let anchor = freshCoordinate(at: Date()) ?? GeoPoint(
+            latitude: campusCenter.latitude,
+            longitude: campusCenter.longitude
+        )
+        lots = desired.filter { $0.role != .sentinel }.map { descriptor in
+            Lot(
+                id: descriptor.id,
+                name: namesByID[descriptor.id] ?? "Parking",
+                coordinate: CLLocationCoordinate2D(
+                    latitude: descriptor.center.latitude,
+                    longitude: descriptor.center.longitude
+                ),
+                distance: ParkingCoveragePlanner.distanceMeters(
+                    from: anchor,
+                    to: descriptor.center
                 )
-                return Lot(
-                    id: self.key(candidate.region.center),
-                    name: candidate.name,
-                    coordinate: candidate.region.center,
-                    distance: anchor.distance(from: self.location(from: center))
-                )
-            }.sorted { $0.distance < $1.distance }
+            )
+        }.sorted {
+            if $0.distance != $1.distance { return $0.distance < $1.distance }
+            return $0.id < $1.id
+        }
+        publishCoverageStatus(plan: plan, completeText: completeText)
 
-            // Selection may be non-trivial; validate again immediately before
-            // any region-monitoring side effects.
-            guard self.regionApplyToken == token else { return }
-            let selectedIDs = Set(selectedRegions.map(\.identifier))
-
-            // Stop unselected regions FIRST so we stay under the 20-region/app
-            // limit before registering the new ones. Never stop the sentinel.
-            for existing in Array(self.lm.monitoredRegions) {
-                if let cr = existing as? CLCircularRegion,
-                   cr.identifier != Self.campusSentinelID,
-                   !selectedIDs.contains(cr.identifier) {
-                    self.lm.stopMonitoring(for: cr)
-                }
-            }
-
-            // Then start any new ones not already monitored.
-            let alreadyMonitored = Set(self.lm.monitoredRegions.map(\.identifier))
-            for region in selectedRegions where !alreadyMonitored.contains(region.identifier) {
-                self.lm.startMonitoring(for: region)
-            }
-
-            // Re-evaluate freshness for the scoped state probe. Direct region
-            // callbacks remain authoritative even when this manual probe is skipped.
-            if let requestCoordinate = self.freshCoordinate(at: Date()) {
-                let requestLocation = self.location(from: requestCoordinate)
-                for region in selectedRegions where region.identifier != Self.campusSentinelID {
-                    let center = CLLocation(
-                        latitude: region.center.latitude,
-                        longitude: region.center.longitude
-                    )
-                    if requestLocation.distance(from: center) <= region.radius * 1.5 {
-                        self.lm.requestState(for: region)
-                    }
-                }
-            }
-
-            self.lots = newLots
-            self.setStatus("Monitoring \(selectedRegions.count) lots")
-
-            // Re-read independently from requestState so expiration between
-            // the two decisions cannot activate containment from an old fix.
-            if let containmentCoordinate = self.freshCoordinate(at: Date()) {
-                self.activatePayFlowIfAlreadyInsideLot(
-                    at: self.location(from: containmentCoordinate),
-                    regions: selectedRegions
-                )
-            }
+        // Preserve Task 3 freshness: direct region callbacks remain
+        // authoritative, and this manual containment probe uses a fresh fix.
+        if let containmentCoordinate = freshCoordinate(at: Date()) {
+            let lotRegions = desired.filter { $0.role != .sentinel }.map(circularRegion(from:))
+            activatePayFlowIfAlreadyInsideLot(
+                at: location(from: containmentCoordinate),
+                regions: lotRegions
+            )
         }
     }
 } // ← close GeoManager
