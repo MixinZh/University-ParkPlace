@@ -1070,13 +1070,16 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var paidToday: Bool = false
 
     private let stateLock = NSRecursiveLock()
-    private var _lastKnownLocation: CLLocation?
+    private var freshLocationCache = FreshLocationCache()
+    private let locationSamplePolicy = LocationSamplePolicy(
+        maxAge: 30,
+        maxHorizontalAccuracy: 100
+    )
     private var _precisionModeActive = false
     private var _regionApplyToken: UInt64 = 0
-    private var lastKnownLocation: CLLocation? {
-        get { stateLock.lock(); defer { stateLock.unlock() }; return _lastKnownLocation }
-        set { stateLock.lock(); defer { stateLock.unlock() }; _lastKnownLocation = newValue }
-    }
+#if DEBUG
+    private var _locationSampleRejectionHook: ((LocationSampleRejection) -> Void)?
+#endif
     private var precisionModeActive: Bool {
         get { stateLock.lock(); defer { stateLock.unlock() }; return _precisionModeActive }
         set { stateLock.lock(); defer { stateLock.unlock() }; _precisionModeActive = newValue }
@@ -1085,7 +1088,23 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         get { stateLock.lock(); defer { stateLock.unlock() }; return _regionApplyToken }
         set { stateLock.lock(); defer { stateLock.unlock() }; _regionApplyToken = newValue }
     }
-    var lastKnownCoordinate: CLLocationCoordinate2D? { lastKnownLocation?.coordinate }
+#if DEBUG
+    var locationSampleRejectionHook: ((LocationSampleRejection) -> Void)? {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _locationSampleRejectionHook }
+        set { stateLock.lock(); defer { stateLock.unlock() }; _locationSampleRejectionHook = newValue }
+    }
+#endif
+    var lastKnownCoordinate: CLLocationCoordinate2D? {
+        freshCoordinate(at: Date()).map {
+            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+        }
+    }
+
+    func freshCoordinate(at date: Date) -> GeoPoint? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return freshLocationCache.coordinate(at: date, policy: locationSamplePolicy)
+    }
     // We used to persist a boolean so we'd ask for Always at most once across
     // all launches. iOS, however, silently no-ops the upgrade prompt after
     // the first attempt, so persisting on the *call* (rather than on a real
@@ -1144,6 +1163,31 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
 
 
     private let campusGateMeters: CLLocationDistance = 15_000 // 15 km
+
+    private func location(from coordinate: GeoPoint) -> CLLocation {
+        CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+    }
+
+    private func acceptLocationSample(
+        _ sample: LocationSample,
+        now: Date
+    ) -> (previousFreshCoordinate: GeoPoint?, rejection: LocationSampleRejection?) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+
+        let previous = freshLocationCache.coordinate(at: now, policy: locationSamplePolicy)
+        if let rejection = freshLocationCache.accept(sample, now: now, policy: locationSamplePolicy) {
+            return (previous, rejection)
+        }
+
+        return (previous, nil)
+    }
+
+    private func recordRejectedLocationForDebug(_ rejection: LocationSampleRejection) {
+#if DEBUG
+        locationSampleRejectionHook?(rejection)
+#endif
+    }
 
     private func nearCampus(_ loc: CLLocation) -> Bool {
         let cc = CLLocation(latitude: campusCenter.latitude, longitude: campusCenter.longitude)
@@ -1619,15 +1663,27 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let newest = locations.last else { return }
 
-        // Snapshot once so the two derived flags can't disagree if another
-        // thread writes the property between the reads. Each lastKnownLocation
-        // access acquires the state lock independently.
-        let previous = lastKnownLocation
-        let isFirstFix = (previous == nil)
-        let movedFar = previous.map { newest.distance(from: $0) >= reshuffleThresholdMeters } ?? false
+        let now = Date()
+        let sample = LocationSample(
+            coordinate: GeoPoint(
+                latitude: newest.coordinate.latitude,
+                longitude: newest.coordinate.longitude
+            ),
+            timestamp: newest.timestamp,
+            horizontalAccuracy: newest.horizontalAccuracy
+        )
+        let acceptance = acceptLocationSample(sample, now: now)
+        if let rejection = acceptance.rejection {
+            recordRejectedLocationForDebug(rejection)
+            return
+        }
 
-        // Always keep the latest anchor
-        lastKnownLocation = newest
+        guard let currentCoordinate = freshCoordinate(at: now) else { return }
+        let currentLocation = location(from: currentCoordinate)
+        let isFirstFix = (acceptance.previousFreshCoordinate == nil)
+        let movedFar = acceptance.previousFreshCoordinate.map {
+            currentLocation.distance(from: location(from: $0)) >= reshuffleThresholdMeters
+        } ?? false
 
         // Only trigger a refresh when not already searching.
         // Read the thread-safe backing bool because this delegate callback
@@ -1639,18 +1695,19 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         if !currentlySearching && (isFirstFix || movedFar) {
             refreshLotsAndRegions()
         }
-        let nowInside = activatePayFlowIfAlreadyInsideLot(at: newest)
+        let nowInside = freshCoordinate(at: Date()).map {
+            activatePayFlowIfAlreadyInsideLot(at: location(from: $0))
+        } ?? false
         // If we are near campus and have monitored regions, ramp up temporarily.
-        if nearCampus(newest),
+        if nearCampus(currentLocation),
            !precisionModeActive,
-           nearestRegionDistance(to: newest) < 1000 {          // 1 km is a good threshold
+           nearestRegionDistance(to: currentLocation) < 1000 {          // 1 km is a good threshold
             startPrecisionMode(duration: 90, reason: "near lot")
         }
         // If we already turned precision mode on and this fix is confident
         // enough to confirm we're inside a lot, end precision mode early.
         if precisionModeActive,
-           newest.horizontalAccuracy > 0,
-           newest.horizontalAccuracy < 25,
+           sample.horizontalAccuracy < 25,
            nowInside {
             stopPrecisionMode()
         }
@@ -1788,9 +1845,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
                 }
                 return
             }
-        // Use last known location or bail if we don't have one
-        let current = lastKnownLocation
-        if let current, !nearCampus(current) {
+        // A far-campus pause is valid only while its supporting fix is fresh.
+        if let currentCoordinate = freshCoordinate(at: Date()),
+           !nearCampus(location(from: currentCoordinate)) {
             // Pause monitoring if too far
             stopAllRegions(except: Set([Self.campusSentinelID]).union(seededParkingRegionIDs()))
             ensureSeededParkingRegionsArmed()
@@ -1873,19 +1930,28 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
-    // 1) Recompute anchor inside apply (remove the anchor parameter)
     private func applyMonitoredRegions(_ candidates: [ParkingCandidate]) {
         // Capture the current token; if stopAllRegions bumps it before we
         // reach main, we bail out instead of re-registering stale regions.
         let token = regionApplyToken
-        DispatchQueue.global(qos: .userInitiated).async {
-            // ⬇️ Use the freshest anchor you have *now*
-            let anchor = self.lastKnownLocation
+        onMain {
+            // If a newer stopAllRegions or refresh invalidated our token, bail.
+            guard self.regionApplyToken == token else { return }
+
+            // Selection and application happen together on main so the anchor
+            // is evaluated at the actual moment these regions become active.
+            let anchor = self.freshCoordinate(at: Date()).map { self.location(from: $0) }
                 ?? CLLocation(latitude: campusCenter.latitude, longitude: campusCenter.longitude)
 
-            let pinned = candidates.filter { $0.alwaysMonitor }.sorted {
-                let d0 = anchor.distance(from: CLLocation(latitude: $0.region.center.latitude, longitude: $0.region.center.longitude))
-                let d1 = anchor.distance(from: CLLocation(latitude: $1.region.center.latitude, longitude: $1.region.center.longitude))
+            let pinned = candidates.filter(\.alwaysMonitor).sorted {
+                let d0 = anchor.distance(from: self.location(from: GeoPoint(
+                    latitude: $0.region.center.latitude,
+                    longitude: $0.region.center.longitude
+                )))
+                let d1 = anchor.distance(from: self.location(from: GeoPoint(
+                    latitude: $1.region.center.latitude,
+                    longitude: $1.region.center.longitude
+                )))
                 return d0 < d1
             }
 
@@ -1893,8 +1959,14 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             // campus lots, so verified omissions do not get trimmed by the
             // 20-region system limit.
             let dynamic = candidates.filter { !$0.alwaysMonitor }.sorted {
-                let d0 = anchor.distance(from: CLLocation(latitude: $0.region.center.latitude, longitude: $0.region.center.longitude))
-                let d1 = anchor.distance(from: CLLocation(latitude: $1.region.center.latitude, longitude: $1.region.center.longitude))
+                let d0 = anchor.distance(from: self.location(from: GeoPoint(
+                    latitude: $0.region.center.latitude,
+                    longitude: $0.region.center.longitude
+                )))
+                let d1 = anchor.distance(from: self.location(from: GeoPoint(
+                    latitude: $1.region.center.latitude,
+                    longitude: $1.region.center.longitude
+                )))
                 return d0 < d1
             }
             let sorted = pinned + dynamic
@@ -1902,68 +1974,72 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             var seen = Set<String>()
             var unique: [ParkingCandidate] = []
             unique.reserveCapacity(min(sorted.count, maxActiveGeofences))
-            for c in sorted {
-                let k = self.key(c.region.center)
-                if seen.insert(k).inserted { unique.append(c) }
+            for candidate in sorted {
+                let candidateKey = self.key(candidate.region.center)
+                if seen.insert(candidateKey).inserted { unique.append(candidate) }
                 if unique.count == maxActiveGeofences { break }
             }
 
-            let selectedRegions = unique.map { $0.region }
-            let newLots: [Lot] = unique.map { c in
-                let d = anchor.distance(from: CLLocation(latitude: c.region.center.latitude, longitude: c.region.center.longitude))
-                return Lot(id: self.key(c.region.center), name: c.name, coordinate: c.region.center, distance: d)
+            let selectedRegions = unique.map(\.region)
+            let newLots: [Lot] = unique.map { candidate in
+                let center = GeoPoint(
+                    latitude: candidate.region.center.latitude,
+                    longitude: candidate.region.center.longitude
+                )
+                return Lot(
+                    id: self.key(candidate.region.center),
+                    name: candidate.name,
+                    coordinate: candidate.region.center,
+                    distance: anchor.distance(from: self.location(from: center))
+                )
             }.sorted { $0.distance < $1.distance }
 
-            self.onMain {
-                // If a newer stopAllRegions or refresh invalidated our token, bail.
-                guard self.regionApplyToken == token else { return }
+            // Selection may be non-trivial; validate again immediately before
+            // any region-monitoring side effects.
+            guard self.regionApplyToken == token else { return }
+            let selectedIDs = Set(selectedRegions.map(\.identifier))
 
-                let selectedIDs = Set(selectedRegions.map { $0.identifier })
+            // Stop unselected regions FIRST so we stay under the 20-region/app
+            // limit before registering the new ones. Never stop the sentinel.
+            for existing in Array(self.lm.monitoredRegions) {
+                if let cr = existing as? CLCircularRegion,
+                   cr.identifier != Self.campusSentinelID,
+                   !selectedIDs.contains(cr.identifier) {
+                    self.lm.stopMonitoring(for: cr)
+                }
+            }
 
-                // Stop unselected regions FIRST so we stay under the 20-region/app
-                // limit before registering the new ones. Never stop the sentinel.
-                for existing in Array(self.lm.monitoredRegions) {
-                    if let cr = existing as? CLCircularRegion,
-                       cr.identifier != Self.campusSentinelID,
-                       !selectedIDs.contains(cr.identifier) {
-                        self.lm.stopMonitoring(for: cr)
+            // Then start any new ones not already monitored.
+            let alreadyMonitored = Set(self.lm.monitoredRegions.map(\.identifier))
+            for region in selectedRegions where !alreadyMonitored.contains(region.identifier) {
+                self.lm.startMonitoring(for: region)
+            }
+
+            // Re-evaluate freshness for the scoped state probe. Direct region
+            // callbacks remain authoritative even when this manual probe is skipped.
+            if let requestCoordinate = self.freshCoordinate(at: Date()) {
+                let requestLocation = self.location(from: requestCoordinate)
+                for region in selectedRegions where region.identifier != Self.campusSentinelID {
+                    let center = CLLocation(
+                        latitude: region.center.latitude,
+                        longitude: region.center.longitude
+                    )
+                    if requestLocation.distance(from: center) <= region.radius * 1.5 {
+                        self.lm.requestState(for: region)
                     }
                 }
+            }
 
-                // Then start any new ones not already monitored.
-                let alreadyMonitored = Set(self.lm.monitoredRegions.map { $0.identifier })
-                for region in selectedRegions where !alreadyMonitored.contains(region.identifier) {
-                    self.lm.startMonitoring(for: region)
-                }
+            self.lots = newLots
+            self.setStatus("Monitoring \(selectedRegions.count) lots")
 
-                // Scoped probe: ask iOS to evaluate state for any region whose
-                // center is within 1.5× radius of our current anchor. iOS often
-                // has a fresher fix internally than `lastKnownLocation` (which
-                // is fed only by significant location changes — those never
-                // fire while parked, so a user who opens the app while already
-                // in a lot can be hundreds of metres stale). Without this, the
-                // `activatePayFlowIfAlreadyInsideLot` fallback below misses the
-                // case because it's gated on the same stale anchor.
-                //
-                // The previous blanket version of this probe caused false
-                // "already inside" callbacks when the device was merely near a
-                // lot; the 1.5× scope eliminates that — at >262 m from a 175 m
-                // region, we don't ask iOS at all.
-                if let latestLocation = self.lastKnownLocation {
-                    for region in selectedRegions where region.identifier != Self.campusSentinelID {
-                        let center = CLLocation(latitude: region.center.latitude,
-                                                longitude: region.center.longitude)
-                        if latestLocation.distance(from: center) <= region.radius * 1.5 {
-                            self.lm.requestState(for: region)
-                        }
-                    }
-                }
-
-                self.lots = newLots
-                self.setStatus("Monitoring \(selectedRegions.count) lots")
-                if let latestLocation = self.lastKnownLocation {
-                    self.activatePayFlowIfAlreadyInsideLot(at: latestLocation, regions: selectedRegions)
-                }
+            // Re-read independently from requestState so expiration between
+            // the two decisions cannot activate containment from an old fix.
+            if let containmentCoordinate = self.freshCoordinate(at: Date()) {
+                self.activatePayFlowIfAlreadyInsideLot(
+                    at: self.location(from: containmentCoordinate),
+                    regions: selectedRegions
+                )
             }
         }
     }

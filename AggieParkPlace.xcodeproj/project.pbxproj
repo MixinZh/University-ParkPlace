@@ -25,6 +25,8 @@
 		1F4C5B982C4A001100A00001 /* ParkingCoveragePlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B972C4A001100A00001 /* ParkingCoveragePlanner.swift */; };
 		1F4C5B9A2C4A001100A00001 /* UCDavisParkingCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B992C4A001100A00001 /* UCDavisParkingCatalog.swift */; };
 		1F4C5B9C2C4A001100A00001 /* ParkingCoveragePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B9B2C4A001100A00001 /* ParkingCoveragePlannerTests.swift */; };
+		1F4C5B9E2C4A001100A00001 /* LocationSamplePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B9D2C4A001100A00001 /* LocationSamplePolicy.swift */; };
+		1F4C5BA02C4A001100A00001 /* LocationSamplePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B9F2C4A001100A00001 /* LocationSamplePolicyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,6 +41,8 @@
 		1F4C5B972C4A001100A00001 /* ParkingCoveragePlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/ParkingCoveragePlanner.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5B992C4A001100A00001 /* UCDavisParkingCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/UCDavisParkingCatalog.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5B9B2C4A001100A00001 /* ParkingCoveragePlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParkingCoveragePlannerTests.swift; sourceTree = "<group>"; };
+		1F4C5B9D2C4A001100A00001 /* LocationSamplePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/LocationSamplePolicy.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5B9F2C4A001100A00001 /* LocationSamplePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationSamplePolicyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -85,6 +89,7 @@
 				1F4C5B882C4A001100A00001 /* ParkingModels.swift */,
 				1F4C5B972C4A001100A00001 /* ParkingCoveragePlanner.swift */,
 				1F4C5B992C4A001100A00001 /* UCDavisParkingCatalog.swift */,
+				1F4C5B9D2C4A001100A00001 /* LocationSamplePolicy.swift */,
 				1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */,
 				1F4C5B872C4A001100A00001 /* Assets.xcassets */,
 			);
@@ -96,6 +101,7 @@
 			children = (
 				1F4C5B8A2C4A001100A00001 /* ParkingModelsTests.swift */,
 				1F4C5B9B2C4A001100A00001 /* ParkingCoveragePlannerTests.swift */,
+				1F4C5B9F2C4A001100A00001 /* LocationSamplePolicyTests.swift */,
 			);
 			name = AggieParkPlaceTests;
 			path = Tests/AggieParkPlaceCoreTests;
@@ -205,6 +211,7 @@
 				1F4C5B892C4A001100A00001 /* ParkingModels.swift in Sources */,
 				1F4C5B982C4A001100A00001 /* ParkingCoveragePlanner.swift in Sources */,
 				1F4C5B9A2C4A001100A00001 /* UCDavisParkingCatalog.swift in Sources */,
+				1F4C5B9E2C4A001100A00001 /* LocationSamplePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -214,6 +221,7 @@
 			files = (
 				1F4C5B8B2C4A001100A00001 /* ParkingModelsTests.swift in Sources */,
 				1F4C5B9C2C4A001100A00001 /* ParkingCoveragePlannerTests.swift in Sources */,
+				1F4C5BA02C4A001100A00001 /* LocationSamplePolicyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
