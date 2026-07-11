@@ -31,6 +31,9 @@
 		1F4C5BA42C4A001100A00001 /* LocationLifecyclePlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BA32C4A001100A00001 /* LocationLifecyclePlanner.swift */; };
 		1F4C5BA62C4A001100A00001 /* RegionReconcilerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BA52C4A001100A00001 /* RegionReconcilerTests.swift */; };
 		1F4C5BA82C4A001100A00001 /* LocationLifecyclePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BA72C4A001100A00001 /* LocationLifecyclePlannerTests.swift */; };
+		1F4C5BB22C4A001100A00001 /* NotificationDeliveryPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB12C4A001100A00001 /* NotificationDeliveryPolicy.swift */; };
+		1F4C5BB42C4A001100A00001 /* NotificationDeliveryAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB32C4A001100A00001 /* NotificationDeliveryAdapter.swift */; };
+		1F4C5BB62C4A001100A00001 /* NotificationDeliveryPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB52C4A001100A00001 /* NotificationDeliveryPolicyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -51,6 +54,9 @@
 		1F4C5BA32C4A001100A00001 /* LocationLifecyclePlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/LocationLifecyclePlanner.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5BA52C4A001100A00001 /* RegionReconcilerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionReconcilerTests.swift; sourceTree = "<group>"; };
 		1F4C5BA72C4A001100A00001 /* LocationLifecyclePlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationLifecyclePlannerTests.swift; sourceTree = "<group>"; };
+		1F4C5BB12C4A001100A00001 /* NotificationDeliveryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/NotificationDeliveryPolicy.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BB32C4A001100A00001 /* NotificationDeliveryAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/NotificationDeliveryAdapter.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BB52C4A001100A00001 /* NotificationDeliveryPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDeliveryPolicyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +106,8 @@
 				1F4C5B9D2C4A001100A00001 /* LocationSamplePolicy.swift */,
 				1F4C5BA12C4A001100A00001 /* RegionReconciler.swift */,
 				1F4C5BA32C4A001100A00001 /* LocationLifecyclePlanner.swift */,
+				1F4C5BB12C4A001100A00001 /* NotificationDeliveryPolicy.swift */,
+				1F4C5BB32C4A001100A00001 /* NotificationDeliveryAdapter.swift */,
 				1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */,
 				1F4C5B872C4A001100A00001 /* Assets.xcassets */,
 			);
@@ -114,6 +122,7 @@
 				1F4C5B9F2C4A001100A00001 /* LocationSamplePolicyTests.swift */,
 				1F4C5BA52C4A001100A00001 /* RegionReconcilerTests.swift */,
 				1F4C5BA72C4A001100A00001 /* LocationLifecyclePlannerTests.swift */,
+				1F4C5BB52C4A001100A00001 /* NotificationDeliveryPolicyTests.swift */,
 			);
 			name = AggieParkPlaceTests;
 			path = Tests/AggieParkPlaceCoreTests;
@@ -226,6 +235,8 @@
 				1F4C5B9E2C4A001100A00001 /* LocationSamplePolicy.swift in Sources */,
 				1F4C5BA22C4A001100A00001 /* RegionReconciler.swift in Sources */,
 				1F4C5BA42C4A001100A00001 /* LocationLifecyclePlanner.swift in Sources */,
+				1F4C5BB22C4A001100A00001 /* NotificationDeliveryPolicy.swift in Sources */,
+				1F4C5BB42C4A001100A00001 /* NotificationDeliveryAdapter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -238,6 +249,7 @@
 				1F4C5BA02C4A001100A00001 /* LocationSamplePolicyTests.swift in Sources */,
 				1F4C5BA62C4A001100A00001 /* RegionReconcilerTests.swift in Sources */,
 				1F4C5BA82C4A001100A00001 /* LocationLifecyclePlannerTests.swift in Sources */,
+				1F4C5BB62C4A001100A00001 /* NotificationDeliveryPolicyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

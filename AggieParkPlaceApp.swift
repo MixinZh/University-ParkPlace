@@ -590,17 +590,24 @@ struct ContentView: View {
                     .padding(.top, 16)
                 }
 
-                if geo.notificationDenied {
-                    Button("Enable notifications") { geo.openSettings() }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundColor(Brand.readyGoldText)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .appGlassCapsule(
-                            tint: Brand.gold.opacity(0.28),
-                            interactive: true,
-                            fallbackFill: Brand.gold.opacity(0.28)
-                        )
-                        .padding(.top, 16)
+                if !geo.notificationDeliveryWarnings.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(geo.notificationDeliveryWarnings, id: \.self) { warning in
+                            Text(warning)
+                                .multilineTextAlignment(.center)
+                        }
+                        Button("Review notification settings") { geo.openSettings() }
+                            .fontWeight(.semibold)
+                    }
+                    .font(.footnote)
+                    .foregroundColor(Brand.readyGoldText)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .appGlassPanel(
+                        cornerRadius: 12,
+                        tint: Brand.gold.opacity(0.28),
+                        fallbackFill: Brand.gold.opacity(0.28)
+                    )
+                    .padding(.top, 16)
                 }
 
                 Spacer(minLength: 90)
@@ -919,6 +926,10 @@ final class GeofenceEventRouter {
         // gate alongside the chain's other pending IDs. Without this, an "I
         // paid" tap during the 1-second pre-fire window had no ID to cancel.
         let t0ID = UUID().uuidString
+        // Register before publishing the ID into router state. Notification
+        // action callbacks may arrive off-main and cancel as soon as the ID is
+        // visible; registering later could resurrect an already-canceled T0.
+        NotificationHandler.preparePendingSubmission(t0ID)
         var shouldPostT0 = false
         gateQueue.sync {
             if markChainStartedLocked() {
@@ -928,17 +939,20 @@ final class GeofenceEventRouter {
             }
         }
         if shouldPostT0 {
-            NotificationHandler.notifyPayNow(
+            NotificationHandler.submitPreparedPayNow(
                 id: t0ID,
                 title: "Entered UC Davis parking",
                 body: "Tap to pay for parking."
             )
             DispatchQueue.main.async { GeoManager.shared.payFlowActive = true }
+        } else {
+            NotificationHandler.discardPendingSubmission(t0ID)
         }
     }
 
     func handleRegionInside(regionID: String) {
         let t0ID = UUID().uuidString
+        NotificationHandler.preparePendingSubmission(t0ID)
         var shouldPostT0 = false
         gateQueue.sync {
             if markChainStartedLocked() {
@@ -948,12 +962,14 @@ final class GeofenceEventRouter {
             }
         }
         if shouldPostT0 {
-            NotificationHandler.notifyPayNow(
+            NotificationHandler.submitPreparedPayNow(
                 id: t0ID,
                 title: "In UC Davis parking",
                 body: "Tap to pay for parking."
             )
             DispatchQueue.main.async { GeoManager.shared.payFlowActive = true }
+        } else {
+            NotificationHandler.discardPendingSubmission(t0ID)
         }
     }
 
@@ -1036,7 +1052,10 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     @Published var needsSettingsHop: Bool = false
     @Published var permissionLabel: String = "Not determined"
     @Published var needsAlwaysUpgrade: Bool = false
-    @Published var notificationDenied: Bool = false
+    // nil means settings have not been observed yet; it is intentionally not
+    // conflated with the real `.notDetermined` authorization state.
+    @Published private(set) var notificationDeliveryAssessment: NotificationDeliveryAssessment?
+    @Published private(set) var notificationDeliveryWarnings: [String] = []
     @Published var isSearching: Bool = false
     @Published private(set) var coverageUncoveredLotNames: [String] = []
     @Published var payFlowActive: Bool = false   // show in-app controls when a chain is active
@@ -1051,6 +1070,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     private var _precisionModeActive = false
     private let dynamicSearchGate = DynamicSearchGate()
     private let notificationAuthorizationRequestGate = NotificationAuthorizationRequestGate()
+    private let notificationSettingsReader: NotificationSettingsReading = NotificationDeliveryAdapter()
     private var pendingLifecycleStateRequestIDs = Set<String>()
     private var desiredRegionDescriptors: [RegionDescriptor] = []
     private var backgroundRecoveryOnly = false
@@ -1168,8 +1188,70 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             )
         }
     }
+
+    private enum ParkingRegionEventKind {
+        case entered
+        case inside
+    }
+
     private func setStatus(_ s: String) {
         onMain { if self.statusText != s { self.statusText = s } }
+    }
+
+    @discardableResult
+    private func publishNotificationDelivery(
+        snapshot: NotificationSettingsSnapshot
+    ) -> NotificationDeliveryAssessment {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let assessment = NotificationDeliveryPolicy.assess(snapshot)
+        notificationDeliveryAssessment = assessment
+        notificationDeliveryWarnings = assessment.limitations.compactMap { limitation in
+            switch limitation {
+            case .notAuthorized:
+                if snapshot.authorization == .notDetermined {
+                    return "Notification permission is not granted yet. Open the app to enable parking reminders."
+                }
+                return "Notifications are denied. Enable notifications in Settings to get parking reminders."
+            case .provisionalDelivery:
+                return "Notifications are delivered quietly until you enable full alerts in Settings."
+            case .noVisibleDestination:
+                return "Notifications have no visible destination. Enable Lock Screen, Notification Center, or Banners in Settings."
+            case .alertsDisabled:
+                return "Notification banners are off. Parking reminders can still appear on the Lock Screen or in Notification Center."
+            case .soundDisabled:
+                return "Notification sounds are off. Parking reminders will be silent."
+            case .scheduledSummary:
+                return "Scheduled Summary may delay parking reminders. Disable it for Aggie ParkPlace or enable Time Sensitive notifications."
+            case .timeSensitiveDisabled:
+                return "Time Sensitive notifications are off. Parking reminders will use ordinary delivery."
+            }
+        }
+        return assessment
+    }
+
+    private func preflightParkingRegionEvent(
+        _ kind: ParkingRegionEventKind,
+        regionID: String
+    ) {
+        notificationSettingsReader.snapshot { [weak self] snapshot in
+            guard let self else { return }
+            dispatchPrecondition(condition: .onQueue(.main))
+            let assessment = self.publishNotificationDelivery(snapshot: snapshot)
+
+            // A visible ordinary alert is still useful even if it cannot
+            // interrupt immediately (for example, Scheduled Summary or an
+            // alert-style limitation). Only consume the existing reminder
+            // chain when iOS can both accept and visibly present it.
+            guard assessment.canSchedule, assessment.canPresentVisibly else { return }
+
+            switch kind {
+            case .entered:
+                GeofenceEventRouter.shared.handleRegionEnter(regionID: regionID)
+            case .inside:
+                GeofenceEventRouter.shared.handleRegionInside(regionID: regionID)
+            }
+            self.syncPaidState()
+        }
     }
 
     // Make the initializer private so only the singleton can be created
@@ -1271,12 +1353,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         regions: [CLCircularRegion]? = nil
     ) -> Bool {
         guard let region = nearestEnteredLotRegion(to: location, in: regions) else { return false }
-        GeofenceEventRouter.shared.handleRegionInside(regionID: region.identifier)
-        // Sync both `paidToday` and `payFlowActive` from the router.
-        // `handleRegionInside` may have rolled the day forward (via
-        // ensureDayContextLocked), so the cached `paidToday=true` from
-        // yesterday must be cleared too — not just `payFlowActive`.
-        syncPaidState()
+        preflightParkingRegionEvent(.inside, regionID: region.identifier)
         return true
     }
 
@@ -1634,50 +1711,48 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     
     func checkNotificationAuthorization(context requestedContext: LocationLaunchContext) {
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { [weak self] settings in
+        notificationSettingsReader.snapshot { [weak self] snapshot in
             guard let self else { return }
-            self.onMain {
-                // A foreground check can complete after the app moved to the
-                // background. Re-evaluate before prompting; an explicit
-                // background launch remains background even while inactive.
-                let currentContext: LocationLaunchContext
-                if requestedContext == .backgroundLocation {
-                    currentContext = .backgroundLocation
-                } else {
-                    currentContext = self.lifecycleContext(for: .userInterfaceAppeared)
-                }
+            dispatchPrecondition(condition: .onQueue(.main))
+            self.publishNotificationDelivery(snapshot: snapshot)
 
-                switch settings.authorizationStatus {
-                case .notDetermined:
-                    guard self.notificationAuthorizationRequestGate.beginIfAllowed(
-                        context: currentContext
-                    ) else { return }
-                    center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-                        self.notificationAuthorizationRequestGate.finish()
-                        self.updateNotificationAuthFromPrompt(granted: granted, error: error)
-                    }
-                case .authorized, .provisional, .ephemeral:
-                    self.notificationDenied = false
-                default:
-                    self.notificationDenied = true
-                    self.setStatus("Notifications are off or quiet. Enable alerts in Settings to get entry reminders.")
-                }
+            // A foreground check can complete after the app moved to the
+            // background. Re-evaluate before prompting; an explicit
+            // background launch remains background even while inactive.
+            let currentContext: LocationLaunchContext
+            if requestedContext == .backgroundLocation {
+                currentContext = .backgroundLocation
+            } else {
+                currentContext = self.lifecycleContext(for: .userInterfaceAppeared)
+            }
+
+            guard snapshot.authorization == .notDetermined,
+                  self.notificationAuthorizationRequestGate.beginIfAllowed(
+                    context: currentContext
+                  ) else { return }
+
+            UNUserNotificationCenter.current().requestAuthorization(
+                options: [.alert, .sound, .badge]
+            ) { [weak self] _, error in
+                guard let self else { return }
+                self.notificationAuthorizationRequestGate.finish()
+                #if DEBUG
+                if let error { print("UN auth error:", error.localizedDescription) }
+                #endif
+                // The Boolean only reports the prompt result. Re-read the
+                // complete settings object because alert destinations,
+                // Scheduled Summary, sound, and Time Sensitive delivery are
+                // independently configurable.
+                self.refreshNotificationDeliveryAssessment()
             }
         }
     }
 
-    /// Called once right after the system prompt in AppDelegate.
-    func updateNotificationAuthFromPrompt(granted: Bool, error: Error?) {
-        onMain {
-            self.notificationDenied = !granted
-            if !granted {
-                self.setStatus("Notifications are off. Enable alerts to get entry reminders.")
-            }
-            // Optional: log the underlying error in DEBUG
-            #if DEBUG
-            if let error { print("UN auth error:", error.localizedDescription) }
-            #endif
+    private func refreshNotificationDeliveryAssessment() {
+        notificationSettingsReader.snapshot { [weak self] snapshot in
+            guard let self else { return }
+            dispatchPrecondition(condition: .onQueue(.main))
+            self.publishNotificationDelivery(snapshot: snapshot)
         }
     }
 
@@ -1959,12 +2034,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         }
 
         if state == .inside {
-            GeofenceEventRouter.shared.handleRegionInside(regionID: region.identifier)
-            // Sync both `paidToday` and `payFlowActive` from the router.
-            // `handleRegionInside` may have rolled the day forward (via
-            // ensureDayContextLocked), so cached `paidToday=true` from a
-            // previous day must be cleared too — not just `payFlowActive`.
-            DispatchQueue.main.async { self.syncPaidState() }
+            preflightParkingRegionEvent(.inside, regionID: c.identifier)
         }
     }
 
@@ -1974,10 +2044,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             handleSentinelPresence(reason: "entered campus sentinel")
             return
         }
-        GeofenceEventRouter.shared.handleRegionEnter(regionID: c.identifier)
-        // Sync both flags so a new-day chain start clears yesterday's
-        // `paidToday=true` along with raising `payFlowActive`.
-        DispatchQueue.main.async { self.syncPaidState() }
+        preflightParkingRegionEvent(.entered, regionID: c.identifier)
     }
 
     // Detect when the user leaves a parking lot
@@ -2263,7 +2330,39 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
 // MARK: - Notifications
 final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
-    // Existing category (kept for current behavior)
+    private static let notificationCenter = UNUserNotificationCenter.current()
+    private static let settingsReader: NotificationSettingsReading = NotificationDeliveryAdapter(
+        center: notificationCenter
+    )
+    private static let submissionCoordinator = NotificationSubmissionCoordinator()
+
+    private enum SchedulingError: LocalizedError {
+        case notVisiblyDeliverable
+
+        var errorDescription: String? {
+            "Current notification settings cannot accept a visible alert."
+        }
+    }
+
+    private static func canSubmitVisibleNotification(
+        with settings: NotificationSettingsSnapshot
+    ) -> Bool {
+        let assessment = NotificationDeliveryPolicy.assess(settings)
+        return assessment.canSchedule && assessment.canPresentVisibly
+    }
+
+    private static func configureDelivery(
+        for content: UNMutableNotificationContent,
+        settings: NotificationSettingsSnapshot,
+        preferredSound: UNNotificationSound?
+    ) {
+        content.sound = settings.sound == .enabled ? preferredSound : nil
+        if #available(iOS 15.0, *) {
+            content.interruptionLevel = settings.timeSensitive == .enabled
+                ? .timeSensitive
+                : .active
+        }
+    }
     
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
@@ -2311,49 +2410,87 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         ])
     }
     
+    static func preparePendingSubmission(_ id: String) {
+        submissionCoordinator.register(id)
+    }
+
+    static func discardPendingSubmission(_ id: String) {
+        submissionCoordinator.discard(id)
+    }
+
     @discardableResult
-    static func notifyPayNow(id: String = UUID().uuidString,
-                             title: String,
-                             body: String) -> String {
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-        content.categoryIdentifier = "PAY_DECIDE"  // T0 now has “Paid” / “Remind me later”
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        let req = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(req) { error in
-            // iOS only returns an error here for malformed requests; a user
-            // who has notifications denied will get success from `add` but
-            // see no banner. Still, surface the malformed-request case so
-            // it doesn't fail silently.
-            #if DEBUG
-            if let error = error {
-                print("notifyPayNow add failed (id=\(id)): \(error.localizedDescription)")
+    static func submitPreparedPayNow(id: String,
+                                     title: String,
+                                     body: String) -> String {
+        settingsReader.snapshot { settings in
+            guard canSubmitVisibleNotification(with: settings) else {
+                submissionCoordinator.discard(id)
+                #if DEBUG
+                print("notifyPayNow skipped (id=\(id)): current settings cannot present visibly")
+                #endif
+                // Durable transaction rollback belongs to the reminder
+                // engine; this adapter adds no suppression or alternate
+                // persisted chain state here.
+                return
             }
-            #endif
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.categoryIdentifier = "PAY_DECIDE"
+            configureDelivery(for: content, settings: settings, preferredSound: .default)
+
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+            let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+            submissionCoordinator.submitIfRegistered(id) {
+                notificationCenter.add(request) { error in
+                    // iOS only returns an error here for malformed requests; a
+                    // denied user sees no banner. Region preflight handles an
+                    // already-denied state; this second snapshot handles a
+                    // settings change while the request is being prepared.
+                    #if DEBUG
+                    if let error {
+                        print("notifyPayNow add failed (id=\(id)): \(error.localizedDescription)")
+                    }
+                    #endif
+                }
+            }
         }
         return id
     }
 
     static func notifyEnforcementReport(count: Int) {
         guard count > 0 else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Enforcement reported nearby"
-        content.body = (count == 1)
-            ? "A driver reported parking enforcement near campus."
-            : "\(count) drivers reported parking enforcement near campus."
-        content.sound = .default
-        content.categoryIdentifier = "REPORT_ALERT"
-        content.threadIdentifier = "enforcement-reports"
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        let req = UNNotificationRequest(identifier: "report.\(UUID().uuidString)", content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(req) { error in
-            #if DEBUG
-            if let error = error {
-                print("notifyEnforcementReport add failed: \(error.localizedDescription)")
+        let id = "report.\(UUID().uuidString)"
+        submissionCoordinator.register(id)
+        settingsReader.snapshot { settings in
+            guard canSubmitVisibleNotification(with: settings) else {
+                submissionCoordinator.discard(id)
+                return
             }
-            #endif
+            let content = UNMutableNotificationContent()
+            content.title = "Enforcement reported nearby"
+            content.body = (count == 1)
+                ? "A driver reported parking enforcement near campus."
+                : "\(count) drivers reported parking enforcement near campus."
+            content.categoryIdentifier = "REPORT_ALERT"
+            content.threadIdentifier = "enforcement-reports"
+            configureDelivery(for: content, settings: settings, preferredSound: .default)
+
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+            let request = UNNotificationRequest(
+                identifier: id,
+                content: content,
+                trigger: trigger
+            )
+            submissionCoordinator.submitIfRegistered(id) {
+                notificationCenter.add(request) { error in
+                    #if DEBUG
+                    if let error {
+                        print("notifyEnforcementReport add failed: \(error.localizedDescription)")
+                    }
+                    #endif
+                }
+            }
         }
     }
     
@@ -2366,26 +2503,38 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
                          completion: ((Error?) -> Void)? = nil) -> String {
         // UNTimeIntervalNotificationTrigger requires interval > 0; clamp to avoid a crash.
         let seconds = max(1, seconds)
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = sound
-        content.categoryIdentifier = category
+        submissionCoordinator.register(id)
+        settingsReader.snapshot { settings in
+            guard canSubmitVisibleNotification(with: settings) else {
+                submissionCoordinator.discard(id)
+                completion?(SchedulingError.notVisiblyDeliverable)
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.categoryIdentifier = category
+            configureDelivery(for: content, settings: settings, preferredSound: sound)
 
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
-        let req = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(req) { error in
-            completion?(error)
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+            let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+            submissionCoordinator.submitIfRegistered(id) {
+                notificationCenter.add(request) { error in
+                    completion?(error)
+                }
+            }
         }
         return id
     }
     
     static func cancelPending(_ ids: [String]) {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+        submissionCoordinator.cancel(ids) {
+            notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+        }
     }
     
     static func removeDelivered(_ ids: [String]) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: ids)
     }
     
     func userNotificationCenter(_ center: UNUserNotificationCenter,
