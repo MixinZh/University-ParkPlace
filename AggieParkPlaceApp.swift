@@ -52,58 +52,19 @@ private struct SeededParkingLot {
 
 // UC Davis Campus Map parking markers. MKLocalSearch can omit campus-owned
 // lots, so use these as the deterministic candidate pool and only use search as
-// supplemental data.
-private let seededUCDavisParkingLots: [SeededParkingLot] = [
-    SeededParkingLot(name: "Gateway Parking Structure (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.533257, longitude: -121.748928), alwaysMonitor: false),
-    SeededParkingLot(name: "Pavilion Parking Structure (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.53969, longitude: -121.758182), alwaysMonitor: false),
-    SeededParkingLot(name: "Quad Parking Structure (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.544416, longitude: -121.749561), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 1A (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.533821, longitude: -121.747024), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 1B (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.532567, longitude: -121.74903), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 2 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.531721, longitude: -121.749738), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 5 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.538759, longitude: -121.745137), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 25 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.54304, longitude: -121.757572), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 30 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.539726, longitude: -121.763139), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 35 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.543254, longitude: -121.761509), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 40 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.538669, longitude: -121.758319), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 47 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.534836, longitude: -121.756465), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 48 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.53679, longitude: -121.759114), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 49 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.533746, longitude: -121.759511), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 50 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.532033, longitude: -121.762806), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 51 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.531833, longitude: -121.765454), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 53 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.534336, longitude: -121.766406), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 54 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.53101, longitude: -121.76181), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 55 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.531066, longitude: -121.762612), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 56 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.535146, longitude: -121.762888), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 57 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.533406, longitude: -121.767661), alwaysMonitor: false),
-    SeededParkingLot(name: "VP PCL (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.531836, longitude: -121.759548), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 80 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.539447, longitude: -121.732007), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 81 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.537987, longitude: -121.732794), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 82 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.538914, longitude: -121.733681), alwaysMonitor: false),
-    SeededParkingLot(name: "VP 83 (Visitor/C)", coordinate: CLLocationCoordinate2D(latitude: 38.53919, longitude: -121.735242), alwaysMonitor: false),
-    // Removed Gateway/Pavilion/Quad "(A Permit)" pins — each was within ~30 m
-    // of its "(Visitor/C)" twin above, so a 175 m geofence fully covered both
-    // and the duplicates wasted 3 of the 19 dynamic monitoring slots. The
-    // Visitor/C pin still fires for everyone parked at that structure.
-    SeededParkingLot(name: "P 3 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.53672, longitude: -121.750159), alwaysMonitor: false),
-    SeededParkingLot(name: "P 4 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.536137, longitude: -121.746991), alwaysMonitor: false),
-    SeededParkingLot(name: "P 5A (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.538851, longitude: -121.74583), alwaysMonitor: false),
-    SeededParkingLot(name: "P 6 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.538644, longitude: -121.748809), alwaysMonitor: false),
-    SeededParkingLot(name: "P 10 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.540532, longitude: -121.745383), alwaysMonitor: false),
-    SeededParkingLot(name: "P 14 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.543881, longitude: -121.75136), alwaysMonitor: false),
-    // Removed second "P 14 (A Permit)" pin at (38.543917, -121.752908) — it
-    // was redundant: ~134 m from P 14 above (covered by its 175 m geofence)
-    // and only ~42 m from P 15 below, wasting one of the 19 dynamic slots.
-    SeededParkingLot(name: "P 15 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.544290960046, longitude: -121.75283975484), alwaysMonitor: false),
-    SeededParkingLot(name: "P 20 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.542929, longitude: -121.753777), alwaysMonitor: false),
-    SeededParkingLot(name: "P 21 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.544473, longitude: -121.754748), alwaysMonitor: false),
-    SeededParkingLot(name: "P 26 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.541195, longitude: -121.755504), alwaysMonitor: false),
-    SeededParkingLot(name: "P 27 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.541563, longitude: -121.754484), alwaysMonitor: false),
-    SeededParkingLot(name: "P 41 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.538633, longitude: -121.757204), alwaysMonitor: false),
-    SeededParkingLot(name: "P 44 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.535815, longitude: -121.754925), alwaysMonitor: false),
-    SeededParkingLot(name: "P 46 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.53472, longitude: -121.75333), alwaysMonitor: false),
-    SeededParkingLot(name: "P 52 (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.533319, longitude: -121.765773), alwaysMonitor: false),
-    SeededParkingLot(name: "P 56A (A Permit)", coordinate: CLLocationCoordinate2D(latitude: 38.535141, longitude: -121.763733), alwaysMonitor: true),
-]
+// supplemental data. The shared catalog is the sole source of seeded names and
+// coordinates; P 56A retains its existing pinned behavior until persistent
+// coverage replaces that compatibility path.
+private let seededUCDavisParkingLots: [SeededParkingLot] = UCDavisParkingCatalog.sites.map { site in
+    SeededParkingLot(
+        name: site.name,
+        coordinate: CLLocationCoordinate2D(
+            latitude: site.coordinate.latitude,
+            longitude: site.coordinate.longitude
+        ),
+        alwaysMonitor: UCDavisParkingCatalog.legacyAlwaysMonitoredSiteIDs.contains(site.id)
+    )
+}
 
 @main
 struct AggieParkPlaceApp: App {
