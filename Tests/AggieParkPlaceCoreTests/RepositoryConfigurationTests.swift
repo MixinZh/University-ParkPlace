@@ -12,6 +12,7 @@ struct RepositoryConfigurationTests {
         "Sources/AggieParkPlaceCore/LocationLifecyclePlanner.swift",
         "Sources/AggieParkPlaceCore/NotificationDeliveryPolicy.swift",
         "Sources/AggieParkPlaceCore/DiagnosticsPolicy.swift",
+        "Sources/AggieParkPlaceCore/ReminderModels.swift",
         "AggieParkPlace/NotificationDeliveryAdapter.swift",
         "AggieParkPlace/OperationalDiagnostics.swift"
     ]
@@ -24,7 +25,9 @@ struct RepositoryConfigurationTests {
         "Tests/AggieParkPlaceCoreTests/LocationLifecyclePlannerTests.swift",
         "Tests/AggieParkPlaceCoreTests/NotificationDeliveryPolicyTests.swift",
         "Tests/AggieParkPlaceCoreTests/DiagnosticsPolicyTests.swift",
-        "Tests/AggieParkPlaceCoreTests/RepositoryConfigurationTests.swift"
+        "Tests/AggieParkPlaceCoreTests/RepositoryConfigurationTests.swift",
+        "Tests/AggieParkPlaceCoreTests/PacificParkingCalendarTests.swift",
+        "Tests/AggieParkPlaceCoreTests/ReminderChainStoreContractTests.swift"
     ]
 
     @Test
