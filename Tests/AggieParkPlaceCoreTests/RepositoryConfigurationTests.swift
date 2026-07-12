@@ -3,53 +3,6 @@ import Testing
 
 @Suite("RepositoryConfigurationTests")
 struct RepositoryConfigurationTests {
-    private let appSources = [
-        "Sources/AggieParkPlaceCore/ParkingModels.swift",
-        "Sources/AggieParkPlaceCore/ParkingCoveragePlanner.swift",
-        "Sources/AggieParkPlaceCore/UCDavisParkingCatalog.swift",
-        "Sources/AggieParkPlaceCore/LocationSamplePolicy.swift",
-        "Sources/AggieParkPlaceCore/RegionReconciler.swift",
-        "Sources/AggieParkPlaceCore/LocationLifecyclePlanner.swift",
-        "Sources/AggieParkPlaceCore/NotificationDeliveryPolicy.swift",
-        "Sources/AggieParkPlaceCore/DiagnosticsPolicy.swift",
-        "Sources/AggieParkPlaceCore/ReminderModels.swift",
-        "Sources/AggieParkPlaceCore/ReminderEngine.swift",
-        "Sources/AggieParkPlaceCore/EnforcementReportingCore.swift",
-        "AggieParkPlace/NotificationDeliveryAdapter.swift",
-        "AggieParkPlace/OperationalDiagnostics.swift",
-        "AggieParkPlace/ReminderChainStore.swift",
-        "AggieParkPlace/UNReminderNotificationScheduler.swift",
-        "AggieParkPlace/NotificationHandler.swift",
-        "AggieParkPlace/AppReminderServices.swift"
-    ]
-
-    private let testSources = [
-        "Tests/AggieParkPlaceCoreTests/ParkingModelsTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ParkingCoveragePlannerTests.swift",
-        "Tests/AggieParkPlaceCoreTests/LocationSamplePolicyTests.swift",
-        "Tests/AggieParkPlaceCoreTests/RegionReconcilerTests.swift",
-        "Tests/AggieParkPlaceCoreTests/LocationLifecyclePlannerTests.swift",
-        "Tests/AggieParkPlaceCoreTests/NotificationDeliveryPolicyTests.swift",
-        "Tests/AggieParkPlaceCoreTests/DiagnosticsPolicyTests.swift",
-        "Tests/AggieParkPlaceCoreTests/RepositoryConfigurationTests.swift",
-        "Tests/AggieParkPlaceCoreTests/PacificParkingCalendarTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderChainStoreContractTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderTestDoubles.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderRouterSchedulingTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderRouterActionTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderLifecycleTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderChainPersistenceTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderNotificationMetadataTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderAppIntegrationContractTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderDurableStatePublicationTests.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderTriggerDatePolicyTests.swift",
-        "Tests/AggieParkPlaceCoreTests/EnforcementSubmissionMachineTests.swift",
-        "Tests/AggieParkPlaceCoreTests/EnforcementSnapshotReducerTests.swift",
-        "Tests/AggieParkPlaceCoreTests/EnforcementSubmissionCoordinatorTests.swift",
-        "Tests/AggieParkPlaceCoreTests/EnforcementListenerSessionTests.swift",
-        "Tests/AggieParkPlaceCoreTests/TicketManagerContractTests.swift"
-    ]
-
     @Test
     func timeSensitiveEntitlementIsEnabledAndGroupOnly() throws {
         let graph = try ProjectGraph(root: repositoryRoot)
@@ -115,6 +68,8 @@ struct RepositoryConfigurationTests {
         let test = try graph.target(named: "AggieParkPlaceTests")
         let appMembers = try graph.sourceMemberPaths(for: app)
         let testMembers = try graph.sourceMemberPaths(for: test)
+        let appSources = try productionSwiftInventory()
+        let testSources = try swiftInventory(under: "Tests/AggieParkPlaceCoreTests")
 
         for name in appSources {
             #expect(appMembers.filter { $0 == name }.count == 1, "Bad app membership for \(name)")
@@ -124,12 +79,17 @@ struct RepositoryConfigurationTests {
             #expect(testMembers.filter { $0 == name }.count == 1, "Bad test membership for \(name)")
             #expect(!appMembers.contains(name), "Test source leaked into app: \(name)")
         }
+        #expect(appMembers.count == appSources.count, "Unexpected or duplicate app Sources entries")
+        #expect(testMembers.count == testSources.count, "Unexpected or duplicate test Sources entries")
+        #expect(Set(appMembers) == Set(appSources), "App Sources do not match repository inventory")
+        #expect(Set(testMembers) == Set(testSources), "Test Sources do not match repository inventory")
     }
 
     @Test
     func projectAndHostedTestConfigurationRemainIntact() throws {
         let graph = try ProjectGraph(root: repositoryRoot)
         #expect(graph.objectVersion == "56")
+        #expect(graph.root["rootObject"] as? String == "1F4C5B6A2C4A001100A00001")
         let project = try graph.projectObject()
         #expect(project["compatibilityVersion"] as? String == "Xcode 14.0")
         let attributes = try #require(project["attributes"] as? [String: Any])
@@ -140,6 +100,24 @@ struct RepositoryConfigurationTests {
 
         let app = try graph.target(named: "AggieParkPlace")
         let test = try graph.target(named: "AggieParkPlaceTests")
+        #expect(app.id == "1F4C5B732C4A001100A00001")
+        #expect(test.id == "1F4C5B922C4A001100A00001")
+        #expect(
+            app.object["buildPhases"] as? [String]
+                == [
+                    "1F4C5B702C4A001100A00001",
+                    "1F4C5B712C4A001100A00001",
+                    "1F4C5B722C4A001100A00001"
+                ]
+        )
+        #expect(
+            test.object["buildPhases"] as? [String]
+                == [
+                    "1F4C5B8F2C4A001100A00001",
+                    "1F4C5B902C4A001100A00001",
+                    "1F4C5B912C4A001100A00001"
+                ]
+        )
         for configuration in try graph.configurations(for: app) {
             #expect(configuration.settings["IPHONEOS_DEPLOYMENT_TARGET"] as? String == "15.0")
             #expect(configuration.settings["SWIFT_VERSION"] as? String == "5.0")
@@ -253,9 +231,45 @@ struct RepositoryConfigurationTests {
                 as? [String: Any]
         )
     }
+
+    private func productionSwiftInventory() throws -> [String] {
+        let rootEntries = try FileManager.default.contentsOfDirectory(
+            at: repositoryRoot,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: []
+        )
+        let rootSources = rootEntries.compactMap { url -> String? in
+            guard url.pathExtension == "swift", url.lastPathComponent != "Package.swift" else {
+                return nil
+            }
+            return url.lastPathComponent
+        }
+        return try (rootSources
+            + swiftInventory(under: "AggieParkPlace")
+            + swiftInventory(under: "Sources/AggieParkPlaceCore"))
+            .sorted()
+    }
+
+    private func swiftInventory(under relativeDirectory: String) throws -> [String] {
+        let directory = repositoryRoot.appendingPathComponent(relativeDirectory)
+        let enumerator = try #require(
+            FileManager.default.enumerator(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: []
+            )
+        )
+        var paths: [String] = []
+        for case let url as URL in enumerator where url.pathExtension == "swift" {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey])
+            guard values.isRegularFile == true else { continue }
+            paths.append(String(url.path.dropFirst(repositoryRoot.path.count + 1)))
+        }
+        return paths.sorted()
+    }
 }
 
-private struct ProjectGraph {
+struct ProjectGraph {
     struct Target {
         let id: String
         let object: [String: Any]
@@ -418,7 +432,7 @@ private struct ProjectGraph {
     }
 }
 
-private enum ProjectGraphError: Error {
+enum ProjectGraphError: Error {
     case missingTarget(String)
     case groupCycle(String)
 }

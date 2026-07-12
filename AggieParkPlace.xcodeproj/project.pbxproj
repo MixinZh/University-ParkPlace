@@ -61,6 +61,8 @@
 		1F4C5BEA2C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE92C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift */; };
 		1F4C5BEC2C4A001100A00001 /* EnforcementListenerSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BEB2C4A001100A00001 /* EnforcementListenerSessionTests.swift */; };
 		1F4C5BEE2C4A001100A00001 /* TicketManagerContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BED2C4A001100A00001 /* TicketManagerContractTests.swift */; };
+		1F4C5BF02C4A001100A00001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1F4C5BEF2C4A001100A00001 /* PrivacyInfo.xcprivacy */; };
+		1F4C5BF22C4A001100A00001 /* PrivacyManifestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BF12C4A001100A00001 /* PrivacyManifestTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -112,6 +114,8 @@
 		1F4C5BE92C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementSubmissionCoordinatorTests.swift; sourceTree = "<group>"; };
 		1F4C5BEB2C4A001100A00001 /* EnforcementListenerSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementListenerSessionTests.swift; sourceTree = "<group>"; };
 		1F4C5BED2C4A001100A00001 /* TicketManagerContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TicketManagerContractTests.swift; sourceTree = "<group>"; };
+		1F4C5BEF2C4A001100A00001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = AggieParkPlace/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
+		1F4C5BF12C4A001100A00001 /* PrivacyManifestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyManifestTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -175,6 +179,7 @@
 				1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */,
 				1F4C5BBD2C4A001100A00001 /* AggieParkPlace/AggieParkPlace.entitlements */,
 				1F4C5B872C4A001100A00001 /* Assets.xcassets */,
+				1F4C5BEF2C4A001100A00001 /* PrivacyInfo.xcprivacy */,
 			);
 			name = "";
 			sourceTree = "<group>";
@@ -206,6 +211,7 @@
 				1F4C5BE92C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift */,
 				1F4C5BEB2C4A001100A00001 /* EnforcementListenerSessionTests.swift */,
 				1F4C5BED2C4A001100A00001 /* TicketManagerContractTests.swift */,
+				1F4C5BF12C4A001100A00001 /* PrivacyManifestTests.swift */,
 			);
 			name = AggieParkPlaceTests;
 			path = Tests/AggieParkPlaceCoreTests;
@@ -298,6 +304,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1F4C5B862C4A001100A00001 /* Assets.xcassets in Resources */,
+				1F4C5BF02C4A001100A00001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -365,6 +372,7 @@
 				1F4C5BEA2C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift in Sources */,
 				1F4C5BEC2C4A001100A00001 /* EnforcementListenerSessionTests.swift in Sources */,
 				1F4C5BEE2C4A001100A00001 /* TicketManagerContractTests.swift in Sources */,
+				1F4C5BF22C4A001100A00001 /* PrivacyManifestTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
