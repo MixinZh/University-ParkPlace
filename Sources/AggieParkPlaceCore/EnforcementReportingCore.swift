@@ -46,6 +46,41 @@ struct EnforcementSubmissionMachine: Equatable, Sendable {
     }
 
     @discardableResult
+    mutating func rebaseCooldownIfClockMovedBackward(
+        to date: Date
+    ) -> Bool {
+        guard Self.isFinite(date), cooldownUntil != nil else { return false }
+        let referenceDate: Date
+        switch state {
+        case .idle:
+            return false
+        case .queued(let queuedAt):
+            referenceDate = queuedAt
+        case .acknowledged(let acknowledgedAt):
+            referenceDate = acknowledgedAt
+        case .failed(_, let failedAt):
+            referenceDate = failedAt
+        }
+        guard date < referenceDate else { return false }
+        let rebasedUntil = date.addingTimeInterval(60)
+        guard Self.isFinite(rebasedUntil), rebasedUntil > date else {
+            return false
+        }
+        switch state {
+        case .idle:
+            return false
+        case .queued:
+            state = .queued(queuedAt: date)
+        case .acknowledged:
+            state = .acknowledged(acknowledgedAt: date)
+        case .failed(let reason, _):
+            state = .failed(reason: reason, failedAt: date)
+        }
+        cooldownUntil = rebasedUntil
+        return true
+    }
+
+    @discardableResult
     mutating func begin(
         attempt: EnforcementSubmissionAttempt,
         coordinate: GeoPoint,
@@ -102,6 +137,41 @@ struct EnforcementSubmissionMachine: Equatable, Sendable {
         return true
     }
 
+    fileprivate mutating func acknowledgeMatchingAttempt(
+        _ attempt: EnforcementSubmissionAttempt,
+        observedAt: Date
+    ) -> Bool {
+        guard currentAttempt == attempt,
+              case .queued(let queuedAt) = state else { return false }
+        let effectiveDate = Self.isFinite(observedAt)
+            ? observedAt
+            : queuedAt
+        if effectiveDate < queuedAt {
+            _ = rebaseCooldownIfClockMovedBackward(to: effectiveDate)
+        }
+        return acknowledge(attempt: attempt, at: effectiveDate)
+    }
+
+    fileprivate mutating func failMatchingAttempt(
+        _ attempt: EnforcementSubmissionAttempt,
+        reason: EnforcementSubmissionFailureReason,
+        observedAt: Date
+    ) -> Bool {
+        guard currentAttempt == attempt,
+              case .queued(let queuedAt) = state else { return false }
+        let effectiveDate = Self.isFinite(observedAt)
+            ? observedAt
+            : queuedAt
+        if effectiveDate < queuedAt {
+            _ = rebaseCooldownIfClockMovedBackward(to: effectiveDate)
+        }
+        return fail(
+            attempt: attempt,
+            reason: reason,
+            at: effectiveDate
+        )
+    }
+
     private func matchingQueuedDate(
         attempt: EnforcementSubmissionAttempt,
         completionDate: Date
@@ -114,6 +184,268 @@ struct EnforcementSubmissionMachine: Equatable, Sendable {
 
     private static func isFinite(_ date: Date) -> Bool {
         date.timeIntervalSinceReferenceDate.isFinite
+    }
+}
+
+enum EnforcementSubmissionPresentation {
+    static func buttonTitle(
+        state: EnforcementSubmissionState,
+        canSubmit: Bool
+    ) -> String {
+        switch state {
+        case .idle:
+            return "Report Enforcement"
+        case .queued:
+            return canSubmit
+                ? "Report another sighting"
+                : "Report queued—will send when online"
+        case .acknowledged:
+            return canSubmit
+                ? "Report another sighting"
+                : "Report sent"
+        case .failed:
+            return canSubmit
+                ? "Report failed—tap to retry"
+                : "Report failed—retry available shortly"
+        }
+    }
+}
+
+struct EnforcementAlertContent: Equatable, Sendable {
+    let title: String
+    let body: String
+}
+
+enum EnforcementAlertPresentation {
+    static func content(count: Int) -> EnforcementAlertContent? {
+        guard count > 0 else { return nil }
+        let body = count == 1
+            ? "A driver reported parking enforcement near you."
+            : "\(count) drivers reported parking enforcement near you."
+        return EnforcementAlertContent(
+            title: "Enforcement reported near you",
+            body: body
+        )
+    }
+}
+
+struct PendingEnforcementReport: Equatable, Sendable {
+    let coordinate: GeoPoint
+    let reporterID: String
+    let campusID: String
+
+    fileprivate var isValid: Bool {
+        coordinate.isValid
+            && Self.isValidIdentifier(reporterID, allowsSlash: false)
+            && Self.isValidIdentifier(campusID, allowsSlash: false)
+    }
+
+    private static func isValidIdentifier(
+        _ value: String,
+        allowsSlash: Bool
+    ) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty
+            && trimmed == value
+            && value.utf8.count <= 256
+            && (allowsSlash || !value.contains("/"))
+    }
+}
+
+enum EnforcementWriteResult: Equatable, Sendable {
+    case acknowledged
+    case rejected
+}
+
+@MainActor
+protocol EnforcementReportWriting: AnyObject {
+    func reserveDocumentID() -> String
+
+    func enqueue(
+        _ report: PendingEnforcementReport,
+        documentID: String,
+        completion: @escaping (EnforcementWriteResult) -> Void
+    ) throws
+}
+
+@MainActor
+protocol EnforcementCooldownScheduling: AnyObject {
+    func schedule(
+        after delay: TimeInterval,
+        action: @escaping @MainActor () -> Void
+    )
+}
+
+@MainActor
+private final class MainQueueEnforcementCooldownScheduler:
+    EnforcementCooldownScheduling {
+    func schedule(
+        after delay: TimeInterval,
+        action: @escaping @MainActor () -> Void
+    ) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            action()
+        }
+    }
+}
+
+@MainActor
+protocol EnforcementSubmissionCoordinating: AnyObject {
+    var machine: EnforcementSubmissionMachine { get }
+    var onStateChange: ((EnforcementSubmissionMachine) -> Void)? { get set }
+    var canSubmit: Bool { get }
+
+    init(
+        writer: EnforcementReportWriting,
+        clock: AppClock,
+        cooldown: TimeInterval
+    )
+
+    @discardableResult
+    func submit(
+        coordinate: GeoPoint,
+        reporterID: String,
+        campusID: String
+    ) -> Bool
+
+    func refreshAvailability()
+}
+
+@MainActor
+final class EnforcementSubmissionCoordinator:
+    EnforcementSubmissionCoordinating {
+    private static let requiredCooldown: TimeInterval = 60
+
+    private(set) var machine = EnforcementSubmissionMachine()
+    var onStateChange: ((EnforcementSubmissionMachine) -> Void)?
+
+    private let writer: EnforcementReportWriting
+    private let clock: AppClock
+    private let cooldown: TimeInterval
+    private let scheduler: EnforcementCooldownScheduling
+    private var cooldownGeneration: UUID?
+
+    var canSubmit: Bool {
+        let now = clock.now
+        _ = machine.rebaseCooldownIfClockMovedBackward(to: now)
+        return machine.canSubmit(at: now)
+    }
+
+    convenience init(
+        writer: EnforcementReportWriting,
+        clock: AppClock,
+        cooldown: TimeInterval = 60
+    ) {
+        self.init(
+            writer: writer,
+            clock: clock,
+            cooldown: cooldown,
+            scheduler: MainQueueEnforcementCooldownScheduler()
+        )
+    }
+
+    init(
+        writer: EnforcementReportWriting,
+        clock: AppClock,
+        cooldown: TimeInterval = 60,
+        scheduler: EnforcementCooldownScheduling
+    ) {
+        self.writer = writer
+        self.clock = clock
+        self.cooldown = cooldown
+        self.scheduler = scheduler
+    }
+
+    @discardableResult
+    func submit(
+        coordinate: GeoPoint,
+        reporterID: String,
+        campusID: String
+    ) -> Bool {
+        let report = PendingEnforcementReport(
+            coordinate: coordinate,
+            reporterID: reporterID,
+            campusID: campusID
+        )
+        guard report.isValid,
+              cooldown == Self.requiredCooldown else { return false }
+
+        let queuedAt = clock.now
+        _ = machine.rebaseCooldownIfClockMovedBackward(to: queuedAt)
+        guard machine.canSubmit(at: queuedAt) else { return false }
+        let documentID = writer.reserveDocumentID()
+        let attempt = EnforcementSubmissionAttempt(
+            documentID: documentID,
+            token: UUID()
+        )
+        guard machine.begin(
+            attempt: attempt,
+            coordinate: coordinate,
+            queuedAt: queuedAt,
+            cooldown: cooldown
+        ) else { return false }
+
+        scheduleCooldownRefresh()
+        publish()
+
+        do {
+            try writer.enqueue(
+                report,
+                documentID: documentID
+            ) { [weak self] result in
+                Task { @MainActor [weak self] in
+                    self?.complete(result, attempt: attempt)
+                }
+            }
+        } catch {
+            if machine.failMatchingAttempt(
+                attempt,
+                reason: .enqueueFailed,
+                observedAt: clock.now
+            ) {
+                publish()
+            }
+        }
+        return true
+    }
+
+    func refreshAvailability() {
+        publish()
+    }
+
+    private func scheduleCooldownRefresh() {
+        let generation = UUID()
+        cooldownGeneration = generation
+        scheduler.schedule(after: cooldown) { [weak self] in
+            guard let self,
+                  self.cooldownGeneration == generation else { return }
+            self.publish()
+        }
+    }
+
+    private func complete(
+        _ result: EnforcementWriteResult,
+        attempt: EnforcementSubmissionAttempt
+    ) {
+        let changed: Bool
+        switch result {
+        case .acknowledged:
+            changed = machine.acknowledgeMatchingAttempt(
+                attempt,
+                observedAt: clock.now
+            )
+        case .rejected:
+            changed = machine.failMatchingAttempt(
+                attempt,
+                reason: .enqueueFailed,
+                observedAt: clock.now
+            )
+        }
+        if changed { publish() }
+    }
+
+    private func publish() {
+        onStateChange?(machine)
     }
 }
 
@@ -166,7 +498,7 @@ struct EnforcementSnapshotReducer:
     Equatable,
     Sendable {
     private static let productionRadiusMeters = 2_000.0
-    private static let productionReportMaxAge: TimeInterval = 30 * 60
+    static let productionReportMaxAge: TimeInterval = 30 * 60
     private static let productionAlertCooldown: TimeInterval = 120
 
     private let campusCenter: GeoPoint
@@ -478,5 +810,157 @@ struct EnforcementSnapshotCoordinator {
             )
         }
         return result
+    }
+}
+
+enum EnforcementListenerIssue: Equatable, Sendable {
+    case temporarilyUnavailable
+}
+
+struct EnforcementFeedState: Equatable, Sendable {
+    private(set) var recentReportCount: Int = 0
+    private(set) var listenerIssue: EnforcementListenerIssue?
+
+    mutating func apply(_ result: EnforcementSnapshotResult) {
+        recentReportCount = result.visibleReports.count
+        listenerIssue = nil
+    }
+
+    mutating func applyIssue() {
+        listenerIssue = .temporarilyUnavailable
+    }
+
+    mutating func applyRefresh(_ result: EnforcementSnapshotResult) {
+        recentReportCount = result.visibleReports.count
+    }
+}
+
+@MainActor
+protocol EnforcementLocationProviding: AnyObject {
+    func freshCoordinate(at date: Date) -> GeoPoint?
+}
+
+struct EnforcementListenerGeneration: Equatable, Sendable {
+    private let token: UUID
+
+    fileprivate init(token: UUID) {
+        self.token = token
+    }
+}
+
+@MainActor
+final class EnforcementListenerSessionCoordinator {
+    private(set) var state = EnforcementFeedState()
+    var onStateChange: ((EnforcementFeedState) -> Void)?
+
+    private var reducer: EnforcementSnapshotReducer
+    private let presenter: EnforcementAlertPresenting
+    private let clock: AppClock
+    private let locationProvider: EnforcementLocationProviding
+    private let localReporterID: String
+    private var currentGeneration: EnforcementListenerGeneration?
+    private var lastReports: [EnforcementReportRecord] = []
+    private var hasAcceptedSnapshot = false
+
+    init(
+        reducer: EnforcementSnapshotReducer,
+        presenter: EnforcementAlertPresenting,
+        clock: AppClock,
+        locationProvider: EnforcementLocationProviding,
+        localReporterID: String
+    ) {
+        self.reducer = reducer
+        self.presenter = presenter
+        self.clock = clock
+        self.locationProvider = locationProvider
+        self.localReporterID = localReporterID
+    }
+
+    func beginSession() -> EnforcementListenerGeneration {
+        let generation = EnforcementListenerGeneration(token: UUID())
+        currentGeneration = generation
+        reducer.beginListenerGeneration()
+        hasAcceptedSnapshot = false
+        return generation
+    }
+
+    @discardableResult
+    func consume(
+        _ input: EnforcementSnapshotInput,
+        generation: EnforcementListenerGeneration
+    ) -> Bool {
+        guard currentGeneration == generation else { return false }
+        let now = clock.now
+        guard currentGeneration == generation else { return false }
+        let coordinate = locationProvider.freshCoordinate(at: now)
+        guard currentGeneration == generation else { return false }
+
+        let result = reducer.consume(
+            input,
+            now: now,
+            localReporterID: localReporterID,
+            userCoordinate: coordinate
+        )
+        guard currentGeneration == generation else { return false }
+        if result.nearbyAlertCount > 0 {
+            presenter.notifyEnforcementReport(
+                count: result.nearbyAlertCount
+            )
+        }
+        guard currentGeneration == generation else { return false }
+        lastReports = input.reports
+        hasAcceptedSnapshot = true
+        state.apply(result)
+        onStateChange?(state)
+        return true
+    }
+
+    @discardableResult
+    func refresh(
+        generation: EnforcementListenerGeneration
+    ) -> Bool {
+        guard currentGeneration == generation,
+              hasAcceptedSnapshot else { return false }
+        let now = clock.now
+        guard currentGeneration == generation else { return false }
+        let coordinate = locationProvider.freshCoordinate(at: now)
+        guard currentGeneration == generation else { return false }
+
+        lastReports = lastReports.filter { report in
+            let timestamp = report.timestamp.timeIntervalSinceReferenceDate
+            guard timestamp.isFinite else { return false }
+            let age = now.timeIntervalSince(report.timestamp)
+            return age.isFinite
+                && age <= EnforcementSnapshotReducer.productionReportMaxAge
+        }
+        let result = reducer.consume(
+            EnforcementSnapshotInput(
+                reports: lastReports,
+                addedReports: [],
+                isFromCache: true
+            ),
+            now: now,
+            localReporterID: localReporterID,
+            userCoordinate: coordinate
+        )
+        guard currentGeneration == generation else { return false }
+        state.applyRefresh(result)
+        onStateChange?(state)
+        return true
+    }
+
+    @discardableResult
+    func recordIssue(
+        generation: EnforcementListenerGeneration
+    ) -> Bool {
+        guard currentGeneration == generation else { return false }
+        state.applyIssue()
+        onStateChange?(state)
+        return true
+    }
+
+    func invalidate(_ generation: EnforcementListenerGeneration) {
+        guard currentGeneration == generation else { return }
+        currentGeneration = nil
     }
 }

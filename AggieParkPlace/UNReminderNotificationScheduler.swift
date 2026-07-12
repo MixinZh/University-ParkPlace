@@ -177,14 +177,13 @@ final class UNReminderNotificationScheduler: ReminderNotificationScheduling,
     }
 
     func notifyEnforcementReport(count: Int) {
-        guard count > 0 else { return }
-        let body = count == 1
-            ? "A driver reported parking enforcement near you."
-            : "\(count) drivers reported parking enforcement near you."
+        guard let content = EnforcementAlertPresentation.content(
+            count: count
+        ) else { return }
         scheduleUtilityNotification(
             identifier: "report.\(UUID().uuidString)",
-            title: "Enforcement reported nearby",
-            body: body,
+            title: content.title,
+            body: content.body,
             categoryIdentifier: "REPORT_ALERT",
             context: .enforcement,
             deliveryDate: Date().addingTimeInterval(1)

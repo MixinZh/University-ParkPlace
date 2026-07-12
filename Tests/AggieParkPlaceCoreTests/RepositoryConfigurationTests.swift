@@ -44,7 +44,10 @@ struct RepositoryConfigurationTests {
         "Tests/AggieParkPlaceCoreTests/ReminderDurableStatePublicationTests.swift",
         "Tests/AggieParkPlaceCoreTests/ReminderTriggerDatePolicyTests.swift",
         "Tests/AggieParkPlaceCoreTests/EnforcementSubmissionMachineTests.swift",
-        "Tests/AggieParkPlaceCoreTests/EnforcementSnapshotReducerTests.swift"
+        "Tests/AggieParkPlaceCoreTests/EnforcementSnapshotReducerTests.swift",
+        "Tests/AggieParkPlaceCoreTests/EnforcementSubmissionCoordinatorTests.swift",
+        "Tests/AggieParkPlaceCoreTests/EnforcementListenerSessionTests.swift",
+        "Tests/AggieParkPlaceCoreTests/TicketManagerContractTests.swift"
     ]
 
     @Test
@@ -197,7 +200,7 @@ struct RepositoryConfigurationTests {
     @Test
     func firebaseGeoPointsStayExplicitlyQualified() throws {
         let source = try source("TicketManager.swift")
-        #expect(source.contains("let location: FirebaseFirestore.GeoPoint"))
+        #expect(source.contains("as? FirebaseFirestore.GeoPoint"))
         #expect(source.contains("\"location\": FirebaseFirestore.GeoPoint("))
         #expect(source.components(separatedBy: "FirebaseFirestore.GeoPoint").count - 1 == 2)
     }

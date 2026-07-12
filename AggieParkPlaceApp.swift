@@ -394,25 +394,20 @@ struct PayControlsView: View {
             } // end !paidToday branch
 
             if ticketManager.enforcementReportingAvailable {
-                // Report Enforcement — outline (non-shouty) per design system.
-                // Disabled while a write is in flight (or before any GPS fix
-                // arrives) so a stuck button can't fire repeated taps into
-                // Firestore while still surfacing visual progress.
-                let canReport = !ticketManager.isReporting && geo.lastKnownCoordinate != nil
+                let canReport = ticketManager.canSubmitReport
+                    && geo.lastKnownCoordinate != nil
+                let reportTitle = EnforcementSubmissionPresentation.buttonTitle(
+                    state: ticketManager.submissionState,
+                    canSubmit: canReport
+                )
                 Button {
-                    if let loc = geo.lastKnownCoordinate {
-                        ticketManager.reportTicket(at: loc)
+                    if let currentFreshCoordinate = geo.lastKnownCoordinate {
+                        ticketManager.reportTicket(at: currentFreshCoordinate)
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        if ticketManager.isReporting {
-                            ProgressView()
-                                .progressViewStyle(.circular)
-                                .tint(Brand.navy)
-                        } else {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                        }
-                        Text(ticketManager.isReporting ? "Reporting…" : "Report Enforcement")
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text(reportTitle)
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundColor(canReport ? Brand.navy : Brand.lockedText)
@@ -513,11 +508,11 @@ struct ContentView: View {
                     .frame(maxWidth: 340)
                     .padding(.bottom, 22)
 
-                if !ticketManager.recentReports.isEmpty {
+                if ticketManager.recentReportCount > 0 {
                     HStack(spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundColor(Brand.gold)
-                        Text("Enforcement reported nearby!")
+                        Text("Recent enforcement report on campus.")
                             .font(.headline)
                             .foregroundColor(Brand.cream)
                         Spacer()
@@ -624,6 +619,7 @@ struct ContentView: View {
             .animation(nil, value: geo.permissionLabel)
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 geo.handleForegroundRefresh()
+                ticketManager.refreshSubmissionAvailability()
             }
         }
     }
@@ -785,6 +781,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
         // Configure Firebase once, then start Firestore-dependent services.
         configureOptionalFirebase()
+        TicketManager.shared.configure(
+            locationProvider: GeoManagerEnforcementLocationProvider(
+                geoManager: geoManager
+            ),
+            alertPresenter: reminderServices.scheduler
+        )
         TicketManager.shared.bootstrapIfNeeded()
 
         // A Core Location relaunch must be prompt-free. iOS may wake the process
@@ -805,6 +807,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func applicationSignificantTimeChange(_ application: UIApplication) {
         AppReminderServices.shared.handleLifecycleEntry(.significantTimeChange)
         GeoManager.shared.syncPaidState()
+        TicketManager.shared.refreshSubmissionAvailability()
     }
 
     private func configureOptionalFirebase() {
