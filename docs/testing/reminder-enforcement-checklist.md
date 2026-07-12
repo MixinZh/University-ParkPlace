@@ -8,10 +8,10 @@ Verified on 2026-07-12 in the isolated `codex/parking-notification-reliability` 
 - Verified implementation HEAD: `c6a514850470e6d0ab0fe2e9084b30254c1d544f`
 - `900dae7` ancestor check: **PASS**
 - Implementation commits: 16
-- Final evidence-tree commits, including this checklist: 17
+- Final evidence-tree commits, including checklist evidence corrections: 18
 - Aggregate implementation diff: 51 files, 17,281 insertions, 1,274 deletions
-- Aggregate evidence-tree diff, including this checklist: 52 files, 17,441 insertions, 1,274 deletions
-- Evidence commit: the commit containing this checklist, with subject `test: document reminder and enforcement verification`
+- Aggregate evidence-tree diff, including this checklist: 52 files, 17,477 insertions, 1,274 deletions
+- Evidence commits: `f3e04c6` (`test: document reminder and enforcement verification`) and the commit containing these reproducibility corrections (`test: make verification evidence reproducible`)
 - `PASS` means the stated evidence was observed in this run.
 - `BLOCKED` means the required tool, build, signing context, or hardware was unavailable.
 - `NOT RUN` means a manual device scenario has no observation from the repaired build.
@@ -116,18 +116,54 @@ Original checkout fingerprint before QA:
 - File-content/symlink hash excluding only `.git` and `.worktrees`: `cb098e33f9a9110b968787ab2d5ae2831db55939db4b2521a1869c372fb6593f`
 - Expected status: modified `AggieParkPlaceApp.swift`; untracked `.claude/`
 
+The two status hashes above require `--untracked-files=all`; they are not hashes of Git's default collapsed untracked-directory output. They and the content/symlink hash are reproduced from the original checkout root with these exact commands:
+
+```zsh
+git status --porcelain=v2 -z --untracked-files=all \
+  | /usr/bin/shasum -a 256
+git status --porcelain -z --untracked-files=all \
+  | /usr/bin/shasum -a 256
+git diff --cached --full-index --binary \
+  | /usr/bin/shasum -a 256
+git diff --full-index --binary \
+  | /usr/bin/shasum -a 256
+
+find . -mindepth 1 \
+  \( -path './.git' -o -path './.worktrees' \) -prune -o \
+  \( -type f -o -type l \) -print0 \
+| LC_ALL=C sort -z \
+| while IFS= read -r -d '' entry; do
+    if [[ -L "$entry" ]]; then
+      target=$(readlink "$entry")
+      printf 'L %s %s\n' "$entry" "$target"
+    else
+      digest=$(/usr/bin/shasum -a 256 "$entry" | /usr/bin/awk '{print $1}')
+      printf 'F %s %s\n' "$entry" "$digest"
+    fi
+  done \
+| /usr/bin/shasum -a 256
+```
+
+The content stream is a `C`-locale, NUL-sorted list of every regular file and symlink. Each output record is newline-delimited as `F path content-sha256` or `L path link-target`; the current tree has no newline in a path.
+
 QA procedure and result:
 
-1. Created a detached `/tmp` worktree at `c6a5148`.
+1. Recreated a detached `/tmp` worktree at evidence commit `f3e04c6`; its app source blob matches verified implementation HEAD `c6a5148`.
 2. Piped only the original checkout's full-index binary `AggieParkPlaceApp.swift` diff into `git apply --3way --index`.
 3. Resolved conflicts only in the disposable worktree, then unstaged the file.
 4. Required QA status was observed: exactly one unstaged `AggieParkPlaceApp.swift` edit and no staged files.
 5. Preserved `GeometryReader`, `ScrollView`, adaptive top/bottom padding, and the user's compact responsive layout.
 6. Preserved final neutral enforcement copy, notification delivery warnings, diagnostics disclosure, and foreground enforcement-state refresh.
-7. Fresh QA scratch run: 301 tests in 24 suites passed; all 45 Swift files parsed; plist, PBX, scheme XML, and diff checks passed.
-8. Full Xcode visual/build QA remained **BLOCKED**.
-9. Removed only the disposable QA worktree.
-10. Recomputed the original fingerprint during QA and after removal; every value above matched byte for byte both times.
+7. Recorded the exact reconciled artifact before testing:
+   - Combined `AggieParkPlaceApp.swift` SHA-256: `cf368d9c8e17f813b1b9bdf5ba6e33b3c07287921e00bbfb24ef552a036b221a`
+   - Full-index binary QA diff SHA-256: `a1764a522e77b3ab042fc4be51dc0bed75dba24a12e3a417f5e3b88a51c4935e`
+   - NUL porcelain-v1 status SHA-256 with all untracked files: `9ec0a15d95daab610bac9d60cc577342fba0157a548415ec11dd9cf186acb883`
+   - NUL porcelain-v2 status SHA-256 with all untracked files: `aa1b17693156b58ab224ed989bb28eabd20d970a14b6e6ba7b09012d6e2fb577`
+8. Exact structural checks each occurred once in the combined file: `GeometryReader`, indicator-free `ScrollView`, adaptive top padding, adaptive bottom padding, neutral campus enforcement text, delivery-warning block, diagnostics disclosure, and foreground submission refresh.
+9. Fresh QA scratch run tied to those hashes: 301 tests in 24 suites passed; all 45 Swift files parsed; plist, PBX, scheme XML, and diff checks passed.
+10. Full Xcode visual/build QA remained **BLOCKED**.
+11. Removed only the disposable QA worktree.
+12. Recomputed the original fingerprint during QA and after removal; every value above matched byte for byte both times.
 
 The responsive overlay was deliberately not committed because it belongs to the user's dirty checkout. This result proves the layout edit and repaired notification UI can be reconciled without discarding either side.
 
