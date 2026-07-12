@@ -6,10 +6,63 @@
 	objectVersion = 56;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		1F4C5B8E2C4A001100A00001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1F4C5B6A2C4A001100A00001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1F4C5B732C4A001100A00001;
+			remoteInfo = AggieParkPlace;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXBuildFile section */
 		1F4C5B7B2C4A001100A00001 /* AggieParkPlaceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B7A2C4A001100A00001 /* AggieParkPlaceApp.swift */; };
 		1F4C5B7D2C4A001100A00001 /* TicketManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B7C2C4A001100A00001 /* TicketManager.swift */; };
 		1F4C5B862C4A001100A00001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1F4C5B872C4A001100A00001 /* Assets.xcassets */; };
+		1F4C5B892C4A001100A00001 /* ParkingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B882C4A001100A00001 /* ParkingModels.swift */; };
+		1F4C5B8B2C4A001100A00001 /* ParkingModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B8A2C4A001100A00001 /* ParkingModelsTests.swift */; };
+		1F4C5B982C4A001100A00001 /* ParkingCoveragePlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B972C4A001100A00001 /* ParkingCoveragePlanner.swift */; };
+		1F4C5B9A2C4A001100A00001 /* UCDavisParkingCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B992C4A001100A00001 /* UCDavisParkingCatalog.swift */; };
+		1F4C5B9C2C4A001100A00001 /* ParkingCoveragePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B9B2C4A001100A00001 /* ParkingCoveragePlannerTests.swift */; };
+		1F4C5B9E2C4A001100A00001 /* LocationSamplePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B9D2C4A001100A00001 /* LocationSamplePolicy.swift */; };
+		1F4C5BA02C4A001100A00001 /* LocationSamplePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5B9F2C4A001100A00001 /* LocationSamplePolicyTests.swift */; };
+		1F4C5BA22C4A001100A00001 /* RegionReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BA12C4A001100A00001 /* RegionReconciler.swift */; };
+		1F4C5BA42C4A001100A00001 /* LocationLifecyclePlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BA32C4A001100A00001 /* LocationLifecyclePlanner.swift */; };
+		1F4C5BA62C4A001100A00001 /* RegionReconcilerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BA52C4A001100A00001 /* RegionReconcilerTests.swift */; };
+		1F4C5BA82C4A001100A00001 /* LocationLifecyclePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BA72C4A001100A00001 /* LocationLifecyclePlannerTests.swift */; };
+		1F4C5BB22C4A001100A00001 /* NotificationDeliveryPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB12C4A001100A00001 /* NotificationDeliveryPolicy.swift */; };
+		1F4C5BB42C4A001100A00001 /* NotificationDeliveryAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB32C4A001100A00001 /* NotificationDeliveryAdapter.swift */; };
+		1F4C5BB62C4A001100A00001 /* NotificationDeliveryPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB52C4A001100A00001 /* NotificationDeliveryPolicyTests.swift */; };
+		1F4C5BB82C4A001100A00001 /* DiagnosticsPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB72C4A001100A00001 /* DiagnosticsPolicy.swift */; };
+		1F4C5BBA2C4A001100A00001 /* OperationalDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB92C4A001100A00001 /* OperationalDiagnostics.swift */; };
+		1F4C5BBC2C4A001100A00001 /* DiagnosticsPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BBB2C4A001100A00001 /* DiagnosticsPolicyTests.swift */; };
+		1F4C5BC02C4A001100A00001 /* RepositoryConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BBF2C4A001100A00001 /* RepositoryConfigurationTests.swift */; };
+		1F4C5BC22C4A001100A00001 /* ReminderModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BC12C4A001100A00001 /* ReminderModels.swift */; };
+		1F4C5BC42C4A001100A00001 /* PacificParkingCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BC32C4A001100A00001 /* PacificParkingCalendarTests.swift */; };
+		1F4C5BC62C4A001100A00001 /* ReminderChainStoreContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BC52C4A001100A00001 /* ReminderChainStoreContractTests.swift */; };
+		1F4C5BC82C4A001100A00001 /* ReminderEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BC72C4A001100A00001 /* ReminderEngine.swift */; };
+		1F4C5BCA2C4A001100A00001 /* ReminderTestDoubles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BC92C4A001100A00001 /* ReminderTestDoubles.swift */; };
+		1F4C5BCC2C4A001100A00001 /* ReminderRouterSchedulingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BCB2C4A001100A00001 /* ReminderRouterSchedulingTests.swift */; };
+		1F4C5BCE2C4A001100A00001 /* ReminderChainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BCD2C4A001100A00001 /* ReminderChainStore.swift */; };
+		1F4C5BD02C4A001100A00001 /* UNReminderNotificationScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BCF2C4A001100A00001 /* UNReminderNotificationScheduler.swift */; };
+		1F4C5BD22C4A001100A00001 /* NotificationHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD12C4A001100A00001 /* NotificationHandler.swift */; };
+		1F4C5BD42C4A001100A00001 /* AppReminderServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD32C4A001100A00001 /* AppReminderServices.swift */; };
+		1F4C5BD62C4A001100A00001 /* ReminderRouterActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD52C4A001100A00001 /* ReminderRouterActionTests.swift */; };
+		1F4C5BD82C4A001100A00001 /* ReminderLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD72C4A001100A00001 /* ReminderLifecycleTests.swift */; };
+		1F4C5BDA2C4A001100A00001 /* ReminderChainPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD92C4A001100A00001 /* ReminderChainPersistenceTests.swift */; };
+		1F4C5BDC2C4A001100A00001 /* ReminderNotificationMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BDB2C4A001100A00001 /* ReminderNotificationMetadataTests.swift */; };
+		1F4C5BDE2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */; };
+		1F4C5BE02C4A001100A00001 /* ReminderDurableStatePublicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */; };
+		1F4C5BE22C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */; };
+		1F4C5BE42C4A001100A00001 /* EnforcementReportingCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE32C4A001100A00001 /* EnforcementReportingCore.swift */; };
+		1F4C5BE62C4A001100A00001 /* EnforcementSubmissionMachineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */; };
+		1F4C5BE82C4A001100A00001 /* EnforcementSnapshotReducerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE72C4A001100A00001 /* EnforcementSnapshotReducerTests.swift */; };
+		1F4C5BEA2C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE92C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift */; };
+		1F4C5BEC2C4A001100A00001 /* EnforcementListenerSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BEB2C4A001100A00001 /* EnforcementListenerSessionTests.swift */; };
+		1F4C5BEE2C4A001100A00001 /* TicketManagerContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BED2C4A001100A00001 /* TicketManagerContractTests.swift */; };
+		1F4C5BF02C4A001100A00001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1F4C5BEF2C4A001100A00001 /* PrivacyInfo.xcprivacy */; };
+		1F4C5BF22C4A001100A00001 /* PrivacyManifestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BF12C4A001100A00001 /* PrivacyManifestTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -18,10 +71,62 @@
 		1F4C5B7C2C4A001100A00001 /* TicketManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TicketManager.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = AggieParkPlace/Info.plist; sourceTree = SOURCE_ROOT; };
 		1F4C5B872C4A001100A00001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = AggieParkPlace/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		1F4C5B882C4A001100A00001 /* ParkingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/ParkingModels.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5B8A2C4A001100A00001 /* ParkingModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParkingModelsTests.swift; sourceTree = "<group>"; };
+		1F4C5B8C2C4A001100A00001 /* AggieParkPlaceTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AggieParkPlaceTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1F4C5B972C4A001100A00001 /* ParkingCoveragePlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/ParkingCoveragePlanner.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5B992C4A001100A00001 /* UCDavisParkingCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/UCDavisParkingCatalog.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5B9B2C4A001100A00001 /* ParkingCoveragePlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParkingCoveragePlannerTests.swift; sourceTree = "<group>"; };
+		1F4C5B9D2C4A001100A00001 /* LocationSamplePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/LocationSamplePolicy.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5B9F2C4A001100A00001 /* LocationSamplePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationSamplePolicyTests.swift; sourceTree = "<group>"; };
+		1F4C5BA12C4A001100A00001 /* RegionReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/RegionReconciler.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BA32C4A001100A00001 /* LocationLifecyclePlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/LocationLifecyclePlanner.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BA52C4A001100A00001 /* RegionReconcilerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionReconcilerTests.swift; sourceTree = "<group>"; };
+		1F4C5BA72C4A001100A00001 /* LocationLifecyclePlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationLifecyclePlannerTests.swift; sourceTree = "<group>"; };
+		1F4C5BB12C4A001100A00001 /* NotificationDeliveryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/NotificationDeliveryPolicy.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BB32C4A001100A00001 /* NotificationDeliveryAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/NotificationDeliveryAdapter.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BB52C4A001100A00001 /* NotificationDeliveryPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDeliveryPolicyTests.swift; sourceTree = "<group>"; };
+		1F4C5BB72C4A001100A00001 /* DiagnosticsPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/DiagnosticsPolicy.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BB92C4A001100A00001 /* OperationalDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/OperationalDiagnostics.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BBB2C4A001100A00001 /* DiagnosticsPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsPolicyTests.swift; sourceTree = "<group>"; };
+		1F4C5BBD2C4A001100A00001 /* AggieParkPlace/AggieParkPlace.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AggieParkPlace/AggieParkPlace.entitlements; sourceTree = SOURCE_ROOT; };
+		1F4C5BBF2C4A001100A00001 /* RepositoryConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepositoryConfigurationTests.swift; sourceTree = "<group>"; };
+		1F4C5BC12C4A001100A00001 /* ReminderModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/ReminderModels.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BC32C4A001100A00001 /* PacificParkingCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacificParkingCalendarTests.swift; sourceTree = "<group>"; };
+		1F4C5BC52C4A001100A00001 /* ReminderChainStoreContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderChainStoreContractTests.swift; sourceTree = "<group>"; };
+		1F4C5BC72C4A001100A00001 /* ReminderEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/ReminderEngine.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BC92C4A001100A00001 /* ReminderTestDoubles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderTestDoubles.swift; sourceTree = "<group>"; };
+		1F4C5BCB2C4A001100A00001 /* ReminderRouterSchedulingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderRouterSchedulingTests.swift; sourceTree = "<group>"; };
+		1F4C5BCD2C4A001100A00001 /* ReminderChainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/ReminderChainStore.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BCF2C4A001100A00001 /* UNReminderNotificationScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/UNReminderNotificationScheduler.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BD12C4A001100A00001 /* NotificationHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/NotificationHandler.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BD32C4A001100A00001 /* AppReminderServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/AppReminderServices.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BD52C4A001100A00001 /* ReminderRouterActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderRouterActionTests.swift; sourceTree = "<group>"; };
+		1F4C5BD72C4A001100A00001 /* ReminderLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderLifecycleTests.swift; sourceTree = "<group>"; };
+		1F4C5BD92C4A001100A00001 /* ReminderChainPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderChainPersistenceTests.swift; sourceTree = "<group>"; };
+		1F4C5BDB2C4A001100A00001 /* ReminderNotificationMetadataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderNotificationMetadataTests.swift; sourceTree = "<group>"; };
+		1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderAppIntegrationContractTests.swift; sourceTree = "<group>"; };
+		1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderDurableStatePublicationTests.swift; sourceTree = "<group>"; };
+		1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderTriggerDatePolicyTests.swift; sourceTree = "<group>"; };
+		1F4C5BE32C4A001100A00001 /* EnforcementReportingCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/EnforcementReportingCore.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementSubmissionMachineTests.swift; sourceTree = "<group>"; };
+		1F4C5BE72C4A001100A00001 /* EnforcementSnapshotReducerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementSnapshotReducerTests.swift; sourceTree = "<group>"; };
+		1F4C5BE92C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementSubmissionCoordinatorTests.swift; sourceTree = "<group>"; };
+		1F4C5BEB2C4A001100A00001 /* EnforcementListenerSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementListenerSessionTests.swift; sourceTree = "<group>"; };
+		1F4C5BED2C4A001100A00001 /* TicketManagerContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TicketManagerContractTests.swift; sourceTree = "<group>"; };
+		1F4C5BEF2C4A001100A00001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = AggieParkPlace/PrivacyInfo.xcprivacy; sourceTree = SOURCE_ROOT; };
+		1F4C5BF12C4A001100A00001 /* PrivacyManifestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyManifestTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		1F4C5B712C4A001100A00001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1F4C5B902C4A001100A00001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -35,6 +140,7 @@
 			isa = PBXGroup;
 			children = (
 				1F4C5B792C4A001100A00001 /*  */,
+				1F4C5B8D2C4A001100A00001 /* AggieParkPlaceTests */,
 				1F4C5B752C4A001100A00001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -43,6 +149,7 @@
 			isa = PBXGroup;
 			children = (
 				1F4C5B742C4A001100A00001 /* AggieParkPlace.app */,
+				1F4C5B8C2C4A001100A00001 /* AggieParkPlaceTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -52,11 +159,63 @@
 			children = (
 				1F4C5B7A2C4A001100A00001 /* AggieParkPlaceApp.swift */,
 				1F4C5B7C2C4A001100A00001 /* TicketManager.swift */,
+				1F4C5B882C4A001100A00001 /* ParkingModels.swift */,
+				1F4C5B972C4A001100A00001 /* ParkingCoveragePlanner.swift */,
+				1F4C5B992C4A001100A00001 /* UCDavisParkingCatalog.swift */,
+				1F4C5B9D2C4A001100A00001 /* LocationSamplePolicy.swift */,
+				1F4C5BA12C4A001100A00001 /* RegionReconciler.swift */,
+				1F4C5BA32C4A001100A00001 /* LocationLifecyclePlanner.swift */,
+				1F4C5BB12C4A001100A00001 /* NotificationDeliveryPolicy.swift */,
+				1F4C5BB32C4A001100A00001 /* NotificationDeliveryAdapter.swift */,
+				1F4C5BB72C4A001100A00001 /* DiagnosticsPolicy.swift */,
+				1F4C5BC12C4A001100A00001 /* ReminderModels.swift */,
+				1F4C5BC72C4A001100A00001 /* ReminderEngine.swift */,
+				1F4C5BB92C4A001100A00001 /* OperationalDiagnostics.swift */,
+				1F4C5BCD2C4A001100A00001 /* ReminderChainStore.swift */,
+				1F4C5BCF2C4A001100A00001 /* UNReminderNotificationScheduler.swift */,
+				1F4C5BD12C4A001100A00001 /* NotificationHandler.swift */,
+				1F4C5BD32C4A001100A00001 /* AppReminderServices.swift */,
+				1F4C5BE32C4A001100A00001 /* EnforcementReportingCore.swift */,
 				1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */,
+				1F4C5BBD2C4A001100A00001 /* AggieParkPlace/AggieParkPlace.entitlements */,
 				1F4C5B872C4A001100A00001 /* Assets.xcassets */,
+				1F4C5BEF2C4A001100A00001 /* PrivacyInfo.xcprivacy */,
 			);
 			name = "";
 			sourceTree = "<group>";
+		};
+		1F4C5B8D2C4A001100A00001 /* AggieParkPlaceTests */ = {
+			isa = PBXGroup;
+			children = (
+				1F4C5B8A2C4A001100A00001 /* ParkingModelsTests.swift */,
+				1F4C5B9B2C4A001100A00001 /* ParkingCoveragePlannerTests.swift */,
+				1F4C5B9F2C4A001100A00001 /* LocationSamplePolicyTests.swift */,
+				1F4C5BA52C4A001100A00001 /* RegionReconcilerTests.swift */,
+				1F4C5BA72C4A001100A00001 /* LocationLifecyclePlannerTests.swift */,
+				1F4C5BB52C4A001100A00001 /* NotificationDeliveryPolicyTests.swift */,
+				1F4C5BBB2C4A001100A00001 /* DiagnosticsPolicyTests.swift */,
+				1F4C5BBF2C4A001100A00001 /* RepositoryConfigurationTests.swift */,
+				1F4C5BC32C4A001100A00001 /* PacificParkingCalendarTests.swift */,
+				1F4C5BC52C4A001100A00001 /* ReminderChainStoreContractTests.swift */,
+				1F4C5BC92C4A001100A00001 /* ReminderTestDoubles.swift */,
+				1F4C5BCB2C4A001100A00001 /* ReminderRouterSchedulingTests.swift */,
+				1F4C5BD52C4A001100A00001 /* ReminderRouterActionTests.swift */,
+				1F4C5BD72C4A001100A00001 /* ReminderLifecycleTests.swift */,
+				1F4C5BD92C4A001100A00001 /* ReminderChainPersistenceTests.swift */,
+				1F4C5BDB2C4A001100A00001 /* ReminderNotificationMetadataTests.swift */,
+				1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */,
+				1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */,
+				1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */,
+				1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */,
+				1F4C5BE72C4A001100A00001 /* EnforcementSnapshotReducerTests.swift */,
+				1F4C5BE92C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift */,
+				1F4C5BEB2C4A001100A00001 /* EnforcementListenerSessionTests.swift */,
+				1F4C5BED2C4A001100A00001 /* TicketManagerContractTests.swift */,
+				1F4C5BF12C4A001100A00001 /* PrivacyManifestTests.swift */,
+			);
+			name = AggieParkPlaceTests;
+			path = Tests/AggieParkPlaceCoreTests;
+			sourceTree = SOURCE_ROOT;
 		};
 /* End PBXGroup section */
 
@@ -78,6 +237,24 @@
 			productReference = 1F4C5B742C4A001100A00001 /* AggieParkPlace.app */;
 			productType = "com.apple.product-type.application";
 		};
+		1F4C5B922C4A001100A00001 /* AggieParkPlaceTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1F4C5B962C4A001100A00001 /* Build configuration list for PBXNativeTarget "AggieParkPlaceTests" */;
+			buildPhases = (
+				1F4C5B8F2C4A001100A00001 /* Sources */,
+				1F4C5B902C4A001100A00001 /* Frameworks */,
+				1F4C5B912C4A001100A00001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1F4C5B932C4A001100A00001 /* PBXTargetDependency */,
+			);
+			name = AggieParkPlaceTests;
+			productName = AggieParkPlaceTests;
+			productReference = 1F4C5B8C2C4A001100A00001 /* AggieParkPlaceTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -90,6 +267,15 @@
 				TargetAttributes = {
 					1F4C5B732C4A001100A00001 = {
 						CreatedOnToolsVersion = 16.0;
+						SystemCapabilities = {
+							com.apple.UserNotifications.time-sensitive = {
+								enabled = 1;
+							};
+						};
+					};
+					1F4C5B922C4A001100A00001 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 1F4C5B732C4A001100A00001;
 					};
 				};
 			};
@@ -107,6 +293,7 @@
 			projectRoot = "";
 			targets = (
 				1F4C5B732C4A001100A00001 /* AggieParkPlace */,
+				1F4C5B922C4A001100A00001 /* AggieParkPlaceTests */,
 			);
 		};
 /* End PBXProject section */
@@ -117,6 +304,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				1F4C5B862C4A001100A00001 /* Assets.xcassets in Resources */,
+				1F4C5BF02C4A001100A00001 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1F4C5B912C4A001100A00001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -129,10 +324,67 @@
 			files = (
 				1F4C5B7B2C4A001100A00001 /* AggieParkPlaceApp.swift in Sources */,
 				1F4C5B7D2C4A001100A00001 /* TicketManager.swift in Sources */,
+				1F4C5B892C4A001100A00001 /* ParkingModels.swift in Sources */,
+				1F4C5B982C4A001100A00001 /* ParkingCoveragePlanner.swift in Sources */,
+				1F4C5B9A2C4A001100A00001 /* UCDavisParkingCatalog.swift in Sources */,
+				1F4C5B9E2C4A001100A00001 /* LocationSamplePolicy.swift in Sources */,
+				1F4C5BA22C4A001100A00001 /* RegionReconciler.swift in Sources */,
+				1F4C5BA42C4A001100A00001 /* LocationLifecyclePlanner.swift in Sources */,
+				1F4C5BB22C4A001100A00001 /* NotificationDeliveryPolicy.swift in Sources */,
+				1F4C5BB42C4A001100A00001 /* NotificationDeliveryAdapter.swift in Sources */,
+				1F4C5BB82C4A001100A00001 /* DiagnosticsPolicy.swift in Sources */,
+				1F4C5BC22C4A001100A00001 /* ReminderModels.swift in Sources */,
+				1F4C5BC82C4A001100A00001 /* ReminderEngine.swift in Sources */,
+				1F4C5BBA2C4A001100A00001 /* OperationalDiagnostics.swift in Sources */,
+				1F4C5BCE2C4A001100A00001 /* ReminderChainStore.swift in Sources */,
+				1F4C5BD02C4A001100A00001 /* UNReminderNotificationScheduler.swift in Sources */,
+				1F4C5BD22C4A001100A00001 /* NotificationHandler.swift in Sources */,
+				1F4C5BD42C4A001100A00001 /* AppReminderServices.swift in Sources */,
+				1F4C5BE42C4A001100A00001 /* EnforcementReportingCore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1F4C5B8F2C4A001100A00001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1F4C5B8B2C4A001100A00001 /* ParkingModelsTests.swift in Sources */,
+				1F4C5B9C2C4A001100A00001 /* ParkingCoveragePlannerTests.swift in Sources */,
+				1F4C5BA02C4A001100A00001 /* LocationSamplePolicyTests.swift in Sources */,
+				1F4C5BA62C4A001100A00001 /* RegionReconcilerTests.swift in Sources */,
+				1F4C5BA82C4A001100A00001 /* LocationLifecyclePlannerTests.swift in Sources */,
+				1F4C5BB62C4A001100A00001 /* NotificationDeliveryPolicyTests.swift in Sources */,
+				1F4C5BBC2C4A001100A00001 /* DiagnosticsPolicyTests.swift in Sources */,
+				1F4C5BC02C4A001100A00001 /* RepositoryConfigurationTests.swift in Sources */,
+				1F4C5BC42C4A001100A00001 /* PacificParkingCalendarTests.swift in Sources */,
+				1F4C5BC62C4A001100A00001 /* ReminderChainStoreContractTests.swift in Sources */,
+				1F4C5BCA2C4A001100A00001 /* ReminderTestDoubles.swift in Sources */,
+				1F4C5BCC2C4A001100A00001 /* ReminderRouterSchedulingTests.swift in Sources */,
+				1F4C5BD62C4A001100A00001 /* ReminderRouterActionTests.swift in Sources */,
+				1F4C5BD82C4A001100A00001 /* ReminderLifecycleTests.swift in Sources */,
+				1F4C5BDA2C4A001100A00001 /* ReminderChainPersistenceTests.swift in Sources */,
+				1F4C5BDC2C4A001100A00001 /* ReminderNotificationMetadataTests.swift in Sources */,
+				1F4C5BDE2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift in Sources */,
+				1F4C5BE02C4A001100A00001 /* ReminderDurableStatePublicationTests.swift in Sources */,
+				1F4C5BE22C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift in Sources */,
+				1F4C5BE62C4A001100A00001 /* EnforcementSubmissionMachineTests.swift in Sources */,
+				1F4C5BE82C4A001100A00001 /* EnforcementSnapshotReducerTests.swift in Sources */,
+				1F4C5BEA2C4A001100A00001 /* EnforcementSubmissionCoordinatorTests.swift in Sources */,
+				1F4C5BEC2C4A001100A00001 /* EnforcementListenerSessionTests.swift in Sources */,
+				1F4C5BEE2C4A001100A00001 /* TicketManagerContractTests.swift in Sources */,
+				1F4C5BF22C4A001100A00001 /* PrivacyManifestTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1F4C5B932C4A001100A00001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1F4C5B732C4A001100A00001 /* AggieParkPlace */;
+			targetProxy = 1F4C5B8E2C4A001100A00001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1F4C5B812C4A001100A00001 /* Debug */ = {
@@ -255,6 +507,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = AggieParkPlace/AggieParkPlace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
@@ -282,6 +535,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = AggieParkPlace/AggieParkPlace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
@@ -304,6 +558,57 @@
 			};
 			name = Release;
 		};
+		1F4C5B942C4A001100A00001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2Y5286DH2G;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mixinzhao.AggieParkPlaceTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AggieParkPlace.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AggieParkPlace";
+			};
+			name = Debug;
+		};
+		1F4C5B952C4A001100A00001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2Y5286DH2G;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mixinzhao.AggieParkPlaceTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AggieParkPlace.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AggieParkPlace";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -321,6 +626,15 @@
 			buildConfigurations = (
 				1F4C5B842C4A001100A00001 /* Debug */,
 				1F4C5B852C4A001100A00001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1F4C5B962C4A001100A00001 /* Build configuration list for PBXNativeTarget "AggieParkPlaceTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1F4C5B942C4A001100A00001 /* Debug */,
+				1F4C5B952C4A001100A00001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
