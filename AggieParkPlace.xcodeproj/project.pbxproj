@@ -55,6 +55,8 @@
 		1F4C5BDE2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */; };
 		1F4C5BE02C4A001100A00001 /* ReminderDurableStatePublicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */; };
 		1F4C5BE22C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */; };
+		1F4C5BE42C4A001100A00001 /* EnforcementReportingCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE32C4A001100A00001 /* EnforcementReportingCore.swift */; };
+		1F4C5BE62C4A001100A00001 /* EnforcementSubmissionMachineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -100,6 +102,8 @@
 		1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderAppIntegrationContractTests.swift; sourceTree = "<group>"; };
 		1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderDurableStatePublicationTests.swift; sourceTree = "<group>"; };
 		1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderTriggerDatePolicyTests.swift; sourceTree = "<group>"; };
+		1F4C5BE32C4A001100A00001 /* EnforcementReportingCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/EnforcementReportingCore.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementSubmissionMachineTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -159,6 +163,7 @@
 				1F4C5BCF2C4A001100A00001 /* UNReminderNotificationScheduler.swift */,
 				1F4C5BD12C4A001100A00001 /* NotificationHandler.swift */,
 				1F4C5BD32C4A001100A00001 /* AppReminderServices.swift */,
+				1F4C5BE32C4A001100A00001 /* EnforcementReportingCore.swift */,
 				1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */,
 				1F4C5BBD2C4A001100A00001 /* AggieParkPlace/AggieParkPlace.entitlements */,
 				1F4C5B872C4A001100A00001 /* Assets.xcassets */,
@@ -188,6 +193,7 @@
 				1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */,
 				1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */,
 				1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */,
+				1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */,
 			);
 			name = AggieParkPlaceTests;
 			path = Tests/AggieParkPlaceCoreTests;
@@ -315,6 +321,7 @@
 				1F4C5BD02C4A001100A00001 /* UNReminderNotificationScheduler.swift in Sources */,
 				1F4C5BD22C4A001100A00001 /* NotificationHandler.swift in Sources */,
 				1F4C5BD42C4A001100A00001 /* AppReminderServices.swift in Sources */,
+				1F4C5BE42C4A001100A00001 /* EnforcementReportingCore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -341,6 +348,7 @@
 				1F4C5BDE2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift in Sources */,
 				1F4C5BE02C4A001100A00001 /* ReminderDurableStatePublicationTests.swift in Sources */,
 				1F4C5BE22C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift in Sources */,
+				1F4C5BE62C4A001100A00001 /* EnforcementSubmissionMachineTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
