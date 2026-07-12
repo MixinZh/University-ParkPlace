@@ -43,7 +43,8 @@ struct RepositoryConfigurationTests {
         "Tests/AggieParkPlaceCoreTests/ReminderAppIntegrationContractTests.swift",
         "Tests/AggieParkPlaceCoreTests/ReminderDurableStatePublicationTests.swift",
         "Tests/AggieParkPlaceCoreTests/ReminderTriggerDatePolicyTests.swift",
-        "Tests/AggieParkPlaceCoreTests/EnforcementSubmissionMachineTests.swift"
+        "Tests/AggieParkPlaceCoreTests/EnforcementSubmissionMachineTests.swift",
+        "Tests/AggieParkPlaceCoreTests/EnforcementSnapshotReducerTests.swift"
     ]
 
     @Test

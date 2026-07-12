@@ -57,6 +57,7 @@
 		1F4C5BE22C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */; };
 		1F4C5BE42C4A001100A00001 /* EnforcementReportingCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE32C4A001100A00001 /* EnforcementReportingCore.swift */; };
 		1F4C5BE62C4A001100A00001 /* EnforcementSubmissionMachineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */; };
+		1F4C5BE82C4A001100A00001 /* EnforcementSnapshotReducerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE72C4A001100A00001 /* EnforcementSnapshotReducerTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -104,6 +105,7 @@
 		1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderTriggerDatePolicyTests.swift; sourceTree = "<group>"; };
 		1F4C5BE32C4A001100A00001 /* EnforcementReportingCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/EnforcementReportingCore.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementSubmissionMachineTests.swift; sourceTree = "<group>"; };
+		1F4C5BE72C4A001100A00001 /* EnforcementSnapshotReducerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnforcementSnapshotReducerTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -194,6 +196,7 @@
 				1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */,
 				1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */,
 				1F4C5BE52C4A001100A00001 /* EnforcementSubmissionMachineTests.swift */,
+				1F4C5BE72C4A001100A00001 /* EnforcementSnapshotReducerTests.swift */,
 			);
 			name = AggieParkPlaceTests;
 			path = Tests/AggieParkPlaceCoreTests;
@@ -349,6 +352,7 @@
 				1F4C5BE02C4A001100A00001 /* ReminderDurableStatePublicationTests.swift in Sources */,
 				1F4C5BE22C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift in Sources */,
 				1F4C5BE62C4A001100A00001 /* EnforcementSubmissionMachineTests.swift in Sources */,
+				1F4C5BE82C4A001100A00001 /* EnforcementSnapshotReducerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
