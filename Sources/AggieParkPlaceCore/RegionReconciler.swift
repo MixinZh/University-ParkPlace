@@ -46,6 +46,13 @@ enum RegionRadiusPolicy {
         effectiveRadius(preferred: preferredSentinelRadius, deviceMaximum: deviceMaximum)
     }
 
+    static func maximumEffectiveRadius(deviceMaximum: Double) -> Double {
+        max(
+            effectiveLotRadius(deviceMaximum: deviceMaximum),
+            effectiveSentinelRadius(deviceMaximum: deviceMaximum)
+        )
+    }
+
     private static func effectiveRadius(preferred: Double, deviceMaximum: Double) -> Double {
         guard deviceMaximum.isFinite, deviceMaximum > 0 else { return preferred }
         return min(preferred, deviceMaximum)

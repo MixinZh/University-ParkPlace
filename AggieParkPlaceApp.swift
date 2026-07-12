@@ -52,6 +52,7 @@ struct AggieParkPlaceApp: App {
             ContentView()
                 .environmentObject(coordinator.geo)
                 .environmentObject(ticketManager)
+                .environmentObject(OperationalDiagnostics.shared)
                 .onAppear { coordinator.bootstrap() } // now only starts location; NOT notification wiring
         }
     }
@@ -610,6 +611,9 @@ struct ContentView: View {
                     .padding(.top, 16)
                 }
 
+                DiagnosticsDisclosureView()
+                    .padding(.top, 16)
+
                 Spacer(minLength: 90)
             }
             .padding(.horizontal, 34)
@@ -621,6 +625,143 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 geo.handleForegroundRefresh()
             }
+        }
+    }
+}
+
+private struct DiagnosticsDisclosureView: View {
+    @EnvironmentObject var diagnostics: OperationalDiagnostics
+
+    private var snapshot: DiagnosticSnapshot { diagnostics.snapshot }
+
+    var body: some View {
+        DisclosureGroup("Diagnostics") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(
+                    "Last observed location: \(snapshot.locationAuthorization.rawValue), precision: \(precisionText)"
+                )
+                Text(notificationText)
+                if snapshot.maximumRegionRadiusMeters > 0 {
+                    Text(
+                        "Last observed desired regions S/P/D: \(snapshot.desiredRegionCounts.sentinel)/\(snapshot.desiredRegionCounts.persistent)/\(snapshot.desiredRegionCounts.dynamic)"
+                    )
+                    Text(
+                        "Last observed active regions S/P/D: \(snapshot.activeRegionCounts.sentinel)/\(snapshot.activeRegionCounts.persistent)/\(snapshot.activeRegionCounts.dynamic), obsolete: \(snapshot.obsoleteRegionCount), failures: \(snapshot.failedRegionCount)"
+                    )
+                } else {
+                    Text("Region inventory: not observed")
+                }
+                Text(regionRadiusText)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(locationFixText(at: context.date))
+                }
+                Text("Last observed reminder stage: \(snapshot.currentReminderStage.rawValue)")
+                Text(launchText)
+
+                if !snapshot.uncoveredSiteNames.isEmpty {
+                    Text("Uncovered seeded lots: \(snapshot.uncoveredSiteNames.joined(separator: ", "))")
+                }
+
+                ForEach(DiagnosticEventKind.allCases, id: \.rawValue) { kind in
+                    if let event = snapshot.events[kind] {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("\(kind.rawValue): \(eventDescription(event))")
+                            Spacer(minLength: 4)
+                            Text(event.date, style: .time)
+                        }
+                    }
+                }
+
+                Button("Send test notification") {
+                    diagnostics.sendTestNotification()
+                }
+                .fontWeight(.semibold)
+                .padding(.top, 4)
+            }
+            .padding(.top, 10)
+        }
+        .font(.footnote)
+        .foregroundColor(Brand.tertiaryText)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .appGlassPanel(
+            cornerRadius: 12,
+            tint: Brand.blue.opacity(0.08),
+            fallbackFill: Brand.blue.opacity(0.08)
+        )
+    }
+
+    private var precisionText: String {
+        switch snapshot.preciseLocationEnabled {
+        case true: return "precise"
+        case false: return "reduced"
+        case nil: return "unknown"
+        }
+    }
+
+    private var notificationText: String {
+        guard let settings = snapshot.notificationSettings else {
+            return "Last observed notifications: not observed"
+        }
+        return "Last observed notifications: \(settings.authorization.rawValue), alert \(settings.alert.rawValue), lock \(settings.lockScreen.rawValue), center \(settings.notificationCenter.rawValue), sound \(settings.sound.rawValue), summary \(settings.scheduledDelivery.rawValue), time-sensitive \(settings.timeSensitive.rawValue)"
+    }
+
+    private func locationFixText(at date: Date) -> String {
+        guard let event = snapshot.events[.locationAccepted],
+              case .locationAccepted(
+                let recordedAt,
+                let sampleAge,
+                let accuracy
+              ) = event,
+              let currentAge = DiagnosticLocationAgePolicy.estimatedCurrentAge(
+                sampleAgeWhenAccepted: sampleAge,
+                recordedAt: recordedAt,
+                now: date
+              ) else {
+            return "Last accepted fix: none"
+        }
+        return "Last accepted fix: estimated current age \(Int(currentAge.rounded())) s, accuracy \(Int(accuracy.rounded())) m"
+    }
+
+    private var regionRadiusText: String {
+        guard snapshot.maximumRegionRadiusMeters > 0 else {
+            return "Last observed effective region radius: not observed"
+        }
+        return "Last observed effective region radius: \(Int(snapshot.maximumRegionRadiusMeters.rounded())) m"
+    }
+
+    private var launchText: String {
+        guard snapshot.events[.backgroundLaunch] != nil else {
+            return "Last recorded launch: not observed"
+        }
+        return snapshot.wasBackgroundLocationLaunch
+            ? "Last recorded launch: background location wake"
+            : "Last recorded launch: foreground"
+    }
+
+    private func eventDescription(_ event: DiagnosticEvent) -> String {
+        switch event {
+        case .regionStart(_, let role),
+             .regionEnter(_, let role),
+             .regionInside(_, let role),
+             .regionExit(_, let role):
+            return role.rawValue
+        case .regionFailure(_, let role, let reason):
+            return "\(role?.rawValue ?? "unknownRole") / \(reason.rawValue)"
+        case .locationAccepted(_, let age, let accuracy):
+            return "age \(Int(age.rounded())) s / accuracy \(Int(accuracy.rounded())) m"
+        case .locationRejected(_, let reason):
+            return reason.rawValue
+        case .notificationAssessment(_, let result):
+            return result.rawValue
+        case .notificationSchedule(_, let context, let result):
+            return "\(context.rawValue) / \(result.rawValue)"
+        case .diagnosticTestSchedule(_, let result):
+            return result.rawValue
+        case .backgroundLaunch(_, let wasLocationLaunch):
+            return wasLocationLaunch ? "location wake" : "foreground"
+        case .reminderSuppression(_, let reason):
+            return reason.rawValue
         }
     }
 }
@@ -679,15 +820,20 @@ final class GeofenceEventRouter {
     }
 
     func handleUserMarkedPaid() {
+        var diagnosticStage = DiagnosticReminderStage.none
         gateQueue.sync {
             ensureDayContextLocked()
             cancelAllPendingLocked()
             _flowStage = .completed
             _lastNotifyAt = Date()
+            diagnosticStage = diagnosticStageLocked()
         }
+        OperationalDiagnostics.shared.updateReminderStage(diagnosticStage)
     }
 
     func handleUserSnooze(requestID: String?) {
+        var diagnosticStage = DiagnosticReminderStage.none
+        var suppression: DiagnosticReminderSuppressionReason?
         gateQueue.sync {
             ensureDayContextLocked()
 
@@ -700,6 +846,8 @@ final class GeofenceEventRouter {
             if let rid = requestID,
                rid != _pendingT0ID,
                rid != _pending30ID {
+                diagnosticStage = diagnosticStageLocked()
+                suppression = .staleAction
                 return
             }
 
@@ -744,6 +892,8 @@ final class GeofenceEventRouter {
                 _pending30ID = id
                 _flowStage = .secondScheduled
                 _lastNotifyAt = Date()
+            } else {
+                suppression = .staleAction
             }
             // Other states (.none, .completed, .reminded) are ignored:
             //   • .none     — no chain has started yet; nothing to snooze.
@@ -752,6 +902,11 @@ final class GeofenceEventRouter {
             // These cases used to fall through to the else branch and silently
             // start a fresh 30-min reminder, which let an in-app tap reset
             // both the cap and the paid status.
+            diagnosticStage = diagnosticStageLocked()
+        }
+        OperationalDiagnostics.shared.updateReminderStage(diagnosticStage)
+        if let suppression {
+            OperationalDiagnostics.shared.recordReminderSuppression(suppression)
         }
     }
 
@@ -765,6 +920,26 @@ final class GeofenceEventRouter {
         case finalScheduled  = 3
         case completed       = 4
         case reminded        = 5
+    }
+
+    private func diagnosticStageLocked() -> DiagnosticReminderStage {
+        switch _flowStage {
+        case .none: return .none
+        case .secondScheduled: return .secondScheduled
+        case .finalScheduled, .reminded:
+            // Legacy `.reminded` had no reliable delivery callback. Keep it at
+            // the still-actionable final stage until the transactional reminder
+            // migration removes that obsolete state.
+            return .finalScheduled
+        case .completed: return .completed
+        }
+    }
+
+    func currentDiagnosticStage() -> DiagnosticReminderStage {
+        gateQueue.sync {
+            ensureDayContextLocked()
+            return diagnosticStageLocked()
+        }
     }
 
     // Keys for UserDefaults
@@ -910,8 +1085,8 @@ final class GeofenceEventRouter {
             in: 30 * 60,
             completion: { error in
                 #if DEBUG
-                if let error = error {
-                    print("30-min reminder schedule failed: \(error.localizedDescription)")
+                if error != nil {
+                    print("30-min reminder schedule failed")
                 }
                 #endif
             }
@@ -931,13 +1106,16 @@ final class GeofenceEventRouter {
         // visible; registering later could resurrect an already-canceled T0.
         NotificationHandler.preparePendingSubmission(t0ID)
         var shouldPostT0 = false
+        var diagnosticStage = DiagnosticReminderStage.none
         gateQueue.sync {
             if markChainStartedLocked() {
                 scheduleFollowUpsLocked()
                 _pendingT0ID = t0ID
                 shouldPostT0 = true
             }
+            diagnosticStage = diagnosticStageLocked()
         }
+        OperationalDiagnostics.shared.updateReminderStage(diagnosticStage)
         if shouldPostT0 {
             NotificationHandler.submitPreparedPayNow(
                 id: t0ID,
@@ -947,6 +1125,9 @@ final class GeofenceEventRouter {
             DispatchQueue.main.async { GeoManager.shared.payFlowActive = true }
         } else {
             NotificationHandler.discardPendingSubmission(t0ID)
+            OperationalDiagnostics.shared.recordReminderSuppression(
+                .chainAlreadyActiveOrCapped
+            )
         }
     }
 
@@ -954,13 +1135,16 @@ final class GeofenceEventRouter {
         let t0ID = UUID().uuidString
         NotificationHandler.preparePendingSubmission(t0ID)
         var shouldPostT0 = false
+        var diagnosticStage = DiagnosticReminderStage.none
         gateQueue.sync {
             if markChainStartedLocked() {
                 scheduleFollowUpsLocked()
                 _pendingT0ID = t0ID
                 shouldPostT0 = true
             }
+            diagnosticStage = diagnosticStageLocked()
         }
+        OperationalDiagnostics.shared.updateReminderStage(diagnosticStage)
         if shouldPostT0 {
             NotificationHandler.submitPreparedPayNow(
                 id: t0ID,
@@ -970,6 +1154,9 @@ final class GeofenceEventRouter {
             DispatchQueue.main.async { GeoManager.shared.payFlowActive = true }
         } else {
             NotificationHandler.discardPendingSubmission(t0ID)
+            OperationalDiagnostics.shared.recordReminderSuppression(
+                .chainAlreadyActiveOrCapped
+            )
         }
     }
 
@@ -1009,6 +1196,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let launchContext: LocationLaunchContext = launchOptions?[.location] == nil
             ? .foreground
             : .backgroundLocation
+        OperationalDiagnostics.shared.recordBackgroundLaunch(
+            wasLocationLaunch: launchContext == .backgroundLocation
+        )
         center.delegate = notif
         NotificationHandler.registerCategories(center)
 
@@ -1071,9 +1261,11 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     private let dynamicSearchGate = DynamicSearchGate()
     private let notificationAuthorizationRequestGate = NotificationAuthorizationRequestGate()
     private let notificationSettingsReader: NotificationSettingsReading = NotificationDeliveryAdapter()
+    private let notificationObservationGate = NotificationObservationGate()
     private var pendingLifecycleStateRequestIDs = Set<String>()
     private var desiredRegionDescriptors: [RegionDescriptor] = []
     private var backgroundRecoveryOnly = false
+    private var regionMonitoringFailureCount = 0
 #if DEBUG
     private var _locationSampleRejectionHook: ((LocationSampleRejection) -> Void)?
 #endif
@@ -1159,6 +1351,54 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 #endif
     }
 
+    private func diagnosticRejectionReason(
+        _ rejection: LocationSampleRejection
+    ) -> DiagnosticLocationRejectionReason {
+        switch rejection {
+        case .stale: return .stale
+        case .futureDated: return .futureDated
+        case .invalidAccuracy: return .invalidAccuracy
+        case .inaccurate: return .inaccurate
+        case .invalidCoordinate: return .invalidCoordinate
+        case .invalidTimestamp: return .invalidTimestamp
+        case .invalidPolicy: return .invalidPolicy
+        }
+    }
+
+    private func diagnosticRegionFailureReason(
+        _ error: Error
+    ) -> DiagnosticRegionFailureReason {
+        guard let locationError = error as? CLError else { return .unknown }
+        switch locationError.code {
+        case .denied, .regionMonitoringDenied:
+            return .monitoringDenied
+        case .regionMonitoringFailure, .regionMonitoringSetupDelayed:
+            return .registrationFailed
+        default:
+            return .unknown
+        }
+    }
+
+    private var diagnosticLocationAuthorization: DiagnosticLocationAuthorization {
+        switch lm.authorizationStatus {
+        case .notDetermined: return .notDetermined
+        case .authorizedWhenInUse: return .whenInUse
+        case .authorizedAlways: return .always
+        case .denied: return .denied
+        case .restricted: return .restricted
+        @unknown default: return .restricted
+        }
+    }
+
+    private var diagnosticPreciseLocationEnabled: Bool? {
+        switch lm.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            return lm.accuracyAuthorization == .fullAccuracy
+        default:
+            return nil
+        }
+    }
+
     private func nearCampus(_ loc: CLLocation) -> Bool {
         let cc = CLLocation(latitude: campusCenter.latitude, longitude: campusCenter.longitude)
         return loc.distance(from: cc) <= campusGateMeters
@@ -1200,10 +1440,19 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     @discardableResult
     private func publishNotificationDelivery(
-        snapshot: NotificationSettingsSnapshot
+        snapshot: NotificationSettingsSnapshot,
+        observation: UInt64,
+        observedAt: Date
     ) -> NotificationDeliveryAssessment {
         dispatchPrecondition(condition: .onQueue(.main))
         let assessment = NotificationDeliveryPolicy.assess(snapshot)
+        guard notificationObservationGate.accepts(observation) else {
+            return assessment
+        }
+        OperationalDiagnostics.shared.recordNotificationAssessment(
+            snapshot,
+            observedAt: observedAt
+        )
         notificationDeliveryAssessment = assessment
         notificationDeliveryWarnings = assessment.limitations.compactMap { limitation in
             switch limitation {
@@ -1233,16 +1482,27 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         _ kind: ParkingRegionEventKind,
         regionID: String
     ) {
+        let observation = notificationObservationGate.begin()
+        let observedAt = Date()
         notificationSettingsReader.snapshot { [weak self] snapshot in
             guard let self else { return }
             dispatchPrecondition(condition: .onQueue(.main))
-            let assessment = self.publishNotificationDelivery(snapshot: snapshot)
+            let assessment = self.publishNotificationDelivery(
+                snapshot: snapshot,
+                observation: observation,
+                observedAt: observedAt
+            )
 
             // A visible ordinary alert is still useful even if it cannot
             // interrupt immediately (for example, Scheduled Summary or an
             // alert-style limitation). Only consume the existing reminder
             // chain when iOS can both accept and visibly present it.
-            guard assessment.canSchedule, assessment.canPresentVisibly else { return }
+            guard assessment.canSchedule, assessment.canPresentVisibly else {
+                OperationalDiagnostics.shared.recordReminderSuppression(
+                    .notificationSettings
+                )
+                return
+            }
 
             switch kind {
             case .entered:
@@ -1386,6 +1646,38 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         )
     }
 
+    private func diagnosticRegionCounts(
+        roles: [RegionRole]
+    ) -> DiagnosticRegionCounts {
+        DiagnosticRegionCounts(
+            sentinel: roles.filter { $0 == .sentinel }.count,
+            persistent: roles.filter { $0 == .persistentLot }.count,
+            dynamic: roles.filter { $0 == .dynamicLot }.count
+        )
+    }
+
+    private func publishRegionDiagnostics() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let activeRoles = lm.monitoredRegions.compactMap { region -> RegionRole? in
+            guard let circular = region as? CLCircularRegion,
+                  let descriptor = descriptor(from: circular) else { return nil }
+            return descriptor.role
+        }
+        let obsoleteCount = lm.monitoredRegions.count - activeRoles.count
+        OperationalDiagnostics.shared.updateRegionSummary(
+            desired: diagnosticRegionCounts(
+                roles: desiredRegionDescriptors.map(\.role)
+            ),
+            active: diagnosticRegionCounts(roles: activeRoles),
+            obsoleteCount: obsoleteCount,
+            failedCount: regionMonitoringFailureCount,
+            uncoveredSiteNames: coverageUncoveredLotNames,
+            maximumRegionRadiusMeters: RegionRadiusPolicy.maximumEffectiveRadius(
+                deviceMaximum: cachedMaxRegionRadius
+            )
+        )
+    }
+
     @discardableResult
     private func applyRegionReconciliation(
         desired: [RegionDescriptor],
@@ -1420,6 +1712,8 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         for descriptor in reconciliation.starts {
             lm.startMonitoring(for: circularRegion(from: descriptor))
         }
+
+        publishRegionDiagnostics()
 
         let unchangedIDs = RegionStateRequestPolicy.unchangedIDs(
             desired: desired,
@@ -1479,6 +1773,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             let suffix = boundedNames.isEmpty ? "" : " Uncovered: \(boundedNames.joined(separator: ", "))."
             setStatus("Coverage degraded: \(names.count) seeded lots are outside the current region budget.\(suffix)")
         }
+        publishRegionDiagnostics()
     }
     
     // ---- Entry point ----
@@ -1514,6 +1809,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         let router = GeofenceEventRouter.shared
         let paid = router.isPaidToday()
         let active = router.isFlowActiveToday()
+        OperationalDiagnostics.shared.updateReminderStage(
+            router.currentDiagnosticStage()
+        )
 
         onMain {
             self.paidToday = paid
@@ -1522,6 +1820,10 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     }
 
     private func updatePermissionLabel() {
+        OperationalDiagnostics.shared.updateLocationAuthorization(
+            diagnosticLocationAuthorization,
+            preciseLocationEnabled: diagnosticPreciseLocationEnabled
+        )
         // safe to write via onMain to avoid “Publishing changes from background threads” warnings
         switch lm.authorizationStatus {
         case .authorizedAlways:
@@ -1573,6 +1875,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             let toStop = Array(self.lm.monitoredRegions)
                 .filter { !ids.contains($0.identifier) }
             for region in toStop { self.lm.stopMonitoring(for: region) }
+            self.publishRegionDiagnostics()
         }
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
@@ -1711,10 +2014,16 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     
     func checkNotificationAuthorization(context requestedContext: LocationLaunchContext) {
+        let observation = notificationObservationGate.begin()
+        let observedAt = Date()
         notificationSettingsReader.snapshot { [weak self] snapshot in
             guard let self else { return }
             dispatchPrecondition(condition: .onQueue(.main))
-            self.publishNotificationDelivery(snapshot: snapshot)
+            self.publishNotificationDelivery(
+                snapshot: snapshot,
+                observation: observation,
+                observedAt: observedAt
+            )
 
             // A foreground check can complete after the app moved to the
             // background. Re-evaluate before prompting; an explicit
@@ -1737,7 +2046,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
                 guard let self else { return }
                 self.notificationAuthorizationRequestGate.finish()
                 #if DEBUG
-                if let error { print("UN auth error:", error.localizedDescription) }
+                if error != nil { print("UN authorization request failed") }
                 #endif
                 // The Boolean only reports the prompt result. Re-read the
                 // complete settings object because alert destinations,
@@ -1749,10 +2058,16 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     }
 
     private func refreshNotificationDeliveryAssessment() {
+        let observation = notificationObservationGate.begin()
+        let observedAt = Date()
         notificationSettingsReader.snapshot { [weak self] snapshot in
             guard let self else { return }
             dispatchPrecondition(condition: .onQueue(.main))
-            self.publishNotificationDelivery(snapshot: snapshot)
+            self.publishNotificationDelivery(
+                snapshot: snapshot,
+                observation: observation,
+                observedAt: observedAt
+            )
         }
     }
 
@@ -1857,6 +2172,12 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             setStatus("Location ready. Refreshing UC Davis lots…")
             refreshLotsAndRegions(context: .foreground)
         case .reportRegionMonitoringUnavailable:
+            regionMonitoringFailureCount = min(20, regionMonitoringFailureCount + 1)
+            OperationalDiagnostics.shared.recordRegionFailure(
+                role: nil,
+                reason: .monitoringUnavailable
+            )
+            publishRegionDiagnostics()
             setStatus("Region monitoring unavailable on this device.")
         case .stopAllServices:
             dynamicSearchGate.invalidate()
@@ -1876,7 +2197,20 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     }
 
     func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
-        onMain { self.statusText = "Monitoring failed: \(error.localizedDescription)" }
+        onMain {
+            self.regionMonitoringFailureCount = min(
+                20,
+                self.regionMonitoringFailureCount + 1
+            )
+            OperationalDiagnostics.shared.recordRegionFailure(
+                role: (region as? CLCircularRegion).flatMap {
+                    self.descriptor(from: $0)?.role
+                },
+                reason: self.diagnosticRegionFailureReason(error)
+            )
+            self.publishRegionDiagnostics()
+            self.statusText = "Monitoring failed: \(error.localizedDescription)"
+        }
     }
 
     private func clearData() {
@@ -1903,8 +2237,16 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         let acceptance = acceptLocationSample(sample, now: now)
         if let rejection = acceptance.rejection {
             recordRejectedLocationForDebug(rejection)
+            OperationalDiagnostics.shared.recordLocationRejected(
+                reason: diagnosticRejectionReason(rejection)
+            )
             return
         }
+
+        OperationalDiagnostics.shared.recordLocationAccepted(
+            ageSeconds: now.timeIntervalSince(sample.timestamp),
+            accuracyMeters: sample.horizontalAccuracy
+        )
 
         guard let currentCoordinate = freshCoordinate(at: now) else { return }
         let currentLocation = location(from: currentCoordinate)
@@ -1954,6 +2296,10 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         onMain {
+            OperationalDiagnostics.shared.recordRegionFailure(
+                role: nil,
+                reason: .locationServicesFailure
+            )
             // Default message for unexpected errors
             var friendlyMessage = "An unknown location error occurred. Please try again."
 
@@ -1988,6 +2334,8 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         onMain {
             guard let circular = region as? CLCircularRegion,
                   let started = self.descriptor(from: circular) else { return }
+            OperationalDiagnostics.shared.recordRegionStart(role: started.role)
+            self.publishRegionDiagnostics()
             let active = manager.monitoredRegions.compactMap { activeRegion -> RegionDescriptor? in
                 guard let activeCircular = activeRegion as? CLCircularRegion else { return nil }
                 return self.descriptor(from: activeCircular)
@@ -2028,6 +2376,11 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
                          for region: CLRegion) {
         guard let c = region as? CLCircularRegion else { return }
 
+        if state == .inside,
+           let role = RegionIdentifierClassifier.role(for: c.identifier) {
+            OperationalDiagnostics.shared.recordRegionInside(role: role)
+        }
+
         if c.identifier == Self.campusSentinelID, state == .inside {
             handleSentinelPresence(reason: "inside campus sentinel")
             return
@@ -2040,6 +2393,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
         guard let c = region as? CLCircularRegion else { return }
+        if let role = RegionIdentifierClassifier.role(for: c.identifier) {
+            OperationalDiagnostics.shared.recordRegionEnter(role: role)
+        }
         if c.identifier == Self.campusSentinelID {
             handleSentinelPresence(reason: "entered campus sentinel")
             return
@@ -2050,6 +2406,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     // Detect when the user leaves a parking lot
     func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
         guard let c = region as? CLCircularRegion else { return }
+        if let role = RegionIdentifierClassifier.role(for: c.identifier) {
+            OperationalDiagnostics.shared.recordRegionExit(role: role)
+        }
         if c.identifier == Self.campusSentinelID { return }
         // Only re-lock if the user hasn't paid AND no follow-up reminders are pending.
         DispatchQueue.main.async {
@@ -2351,7 +2710,23 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         return assessment.canSchedule && assessment.canPresentVisibly
     }
 
-    private static func configureDelivery(
+    private static func recordScheduleResult(
+        context: DiagnosticNotificationContext,
+        settings: NotificationSettingsSnapshot,
+        addErrorOccurred: Bool,
+        attemptedAt: Date
+    ) {
+        OperationalDiagnostics.shared.recordNotificationSchedule(
+            context: context,
+            result: DiagnosticScheduleOutcomePolicy.classify(
+                settings: settings,
+                addErrorOccurred: addErrorOccurred
+            ),
+            attemptedAt: attemptedAt
+        )
+    }
+
+    static func configureDelivery(
         for content: UNMutableNotificationContent,
         settings: NotificationSettingsSnapshot,
         preferredSound: UNNotificationSound?
@@ -2422,11 +2797,25 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     static func submitPreparedPayNow(id: String,
                                      title: String,
                                      body: String) -> String {
+        let diagnosticAttemptedAt = Date()
         settingsReader.snapshot { settings in
+            OperationalDiagnostics.shared.recordNotificationAssessment(
+                settings,
+                observedAt: diagnosticAttemptedAt
+            )
             guard canSubmitVisibleNotification(with: settings) else {
                 submissionCoordinator.discard(id)
+                recordScheduleResult(
+                    context: .arrival,
+                    settings: settings,
+                    addErrorOccurred: false,
+                    attemptedAt: diagnosticAttemptedAt
+                )
+                OperationalDiagnostics.shared.recordReminderSuppression(
+                    .notificationSettings
+                )
                 #if DEBUG
-                print("notifyPayNow skipped (id=\(id)): current settings cannot present visibly")
+                print("notifyPayNow skipped: current settings cannot present visibly")
                 #endif
                 // Durable transaction rollback belongs to the reminder
                 // engine; this adapter adds no suppression or alternate
@@ -2443,13 +2832,24 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
             let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
             submissionCoordinator.submitIfRegistered(id) {
                 notificationCenter.add(request) { error in
+                    recordScheduleResult(
+                        context: .arrival,
+                        settings: settings,
+                        addErrorOccurred: error != nil,
+                        attemptedAt: diagnosticAttemptedAt
+                    )
+                    if error != nil {
+                        OperationalDiagnostics.shared.recordReminderSuppression(
+                            .schedulingFailed
+                        )
+                    }
                     // iOS only returns an error here for malformed requests; a
                     // denied user sees no banner. Region preflight handles an
                     // already-denied state; this second snapshot handles a
                     // settings change while the request is being prepared.
                     #if DEBUG
-                    if let error {
-                        print("notifyPayNow add failed (id=\(id)): \(error.localizedDescription)")
+                    if error != nil {
+                        print("notifyPayNow add failed")
                     }
                     #endif
                 }
@@ -2461,10 +2861,21 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     static func notifyEnforcementReport(count: Int) {
         guard count > 0 else { return }
         let id = "report.\(UUID().uuidString)"
+        let diagnosticAttemptedAt = Date()
         submissionCoordinator.register(id)
         settingsReader.snapshot { settings in
+            OperationalDiagnostics.shared.recordNotificationAssessment(
+                settings,
+                observedAt: diagnosticAttemptedAt
+            )
             guard canSubmitVisibleNotification(with: settings) else {
                 submissionCoordinator.discard(id)
+                recordScheduleResult(
+                    context: .enforcement,
+                    settings: settings,
+                    addErrorOccurred: false,
+                    attemptedAt: diagnosticAttemptedAt
+                )
                 return
             }
             let content = UNMutableNotificationContent()
@@ -2484,9 +2895,15 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
             )
             submissionCoordinator.submitIfRegistered(id) {
                 notificationCenter.add(request) { error in
+                    recordScheduleResult(
+                        context: .enforcement,
+                        settings: settings,
+                        addErrorOccurred: error != nil,
+                        attemptedAt: diagnosticAttemptedAt
+                    )
                     #if DEBUG
-                    if let error {
-                        print("notifyEnforcementReport add failed: \(error.localizedDescription)")
+                    if error != nil {
+                        print("notifyEnforcementReport add failed")
                     }
                     #endif
                 }
@@ -2503,10 +2920,24 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
                          completion: ((Error?) -> Void)? = nil) -> String {
         // UNTimeIntervalNotificationTrigger requires interval > 0; clamp to avoid a crash.
         let seconds = max(1, seconds)
+        let diagnosticAttemptedAt = Date()
         submissionCoordinator.register(id)
         settingsReader.snapshot { settings in
+            OperationalDiagnostics.shared.recordNotificationAssessment(
+                settings,
+                observedAt: diagnosticAttemptedAt
+            )
             guard canSubmitVisibleNotification(with: settings) else {
                 submissionCoordinator.discard(id)
+                recordScheduleResult(
+                    context: .reminder,
+                    settings: settings,
+                    addErrorOccurred: false,
+                    attemptedAt: diagnosticAttemptedAt
+                )
+                OperationalDiagnostics.shared.recordReminderSuppression(
+                    .notificationSettings
+                )
                 completion?(SchedulingError.notVisiblyDeliverable)
                 return
             }
@@ -2520,6 +2951,17 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
             let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
             submissionCoordinator.submitIfRegistered(id) {
                 notificationCenter.add(request) { error in
+                    recordScheduleResult(
+                        context: .reminder,
+                        settings: settings,
+                        addErrorOccurred: error != nil,
+                        attemptedAt: diagnosticAttemptedAt
+                    )
+                    if error != nil {
+                        OperationalDiagnostics.shared.recordReminderSuppression(
+                            .schedulingFailed
+                        )
+                    }
                     completion?(error)
                 }
             }
@@ -2542,6 +2984,10 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         
         let reqID = response.notification.request.identifier
+        if DiagnosticNotificationResponsePolicy.isStateNeutral(identifier: reqID) {
+            completionHandler()
+            return
+        }
         let category = response.notification.request.content.categoryIdentifier
         NotificationHandler.removeDelivered([reqID])
         
