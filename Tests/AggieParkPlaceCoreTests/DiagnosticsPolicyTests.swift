@@ -763,7 +763,7 @@ struct DiagnosticsPolicyTests {
             handler.range(of: "NotificationHandler.removeDelivered([reqID])")
         )
         let router = try #require(
-            handler.range(of: "GeofenceEventRouter.shared.handleUserMarkedPaid()")
+            handler.range(of: "LegacyGeofenceEventRouter.shared.handleUserMarkedPaid()")
         )
         let earlyReturnWindow = handler[neutrality.lowerBound..<removal.lowerBound]
 

@@ -768,8 +768,8 @@ private struct DiagnosticsDisclosureView: View {
 
 // Top of class
 /// Phase 2.0 adds a longer global throttle + daily cap to block further banners that day.
-final class GeofenceEventRouter {
-    static let shared = GeofenceEventRouter()
+final class LegacyGeofenceEventRouter {
+    static let shared = LegacyGeofenceEventRouter()
     private init() {}
     
     // Persisted pending IDs. The on-disk key for the final reminder is kept
@@ -1073,7 +1073,7 @@ final class GeofenceEventRouter {
 
     // Temporary micro-dedupe to absorb paired enter/inside callbacks
     // AFTER (properties)
-    private let gateQueue = DispatchQueue(label: "GeofenceEventRouter.gate")
+    private let gateQueue = DispatchQueue(label: "LegacyGeofenceEventRouter.gate")
 
     
     // Inside GeofenceEventRouter
@@ -1506,9 +1506,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
             switch kind {
             case .entered:
-                GeofenceEventRouter.shared.handleRegionEnter(regionID: regionID)
+                LegacyGeofenceEventRouter.shared.handleRegionEnter(regionID: regionID)
             case .inside:
-                GeofenceEventRouter.shared.handleRegionInside(regionID: regionID)
+                LegacyGeofenceEventRouter.shared.handleRegionInside(regionID: regionID)
             }
             self.syncPaidState()
         }
@@ -1806,7 +1806,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     /// window (final reminder + grace expires it), and `didExitRegion` no
     /// longer relocks while the chain is active.
     func syncPaidState() {
-        let router = GeofenceEventRouter.shared
+        let router = LegacyGeofenceEventRouter.shared
         let paid = router.isPaidToday()
         let active = router.isFlowActiveToday()
         OperationalDiagnostics.shared.updateReminderStage(
@@ -1995,7 +1995,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     // In-app "I paid"
     func markPaidFromUI() {
-        GeofenceEventRouter.shared.handleUserMarkedPaid()
+        LegacyGeofenceEventRouter.shared.handleUserMarkedPaid()
         onMain {
             self.payFlowActive = false
             self.paidToday = true
@@ -2005,11 +2005,11 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     // In-app "Remind me later" (same as tapping banner action at T0)
     func remindLaterFromUI() {
-        GeofenceEventRouter.shared.handleUserSnooze(requestID: nil)
+        LegacyGeofenceEventRouter.shared.handleUserSnooze(requestID: nil)
         // Derive from router state — `handleUserSnooze` no-ops in
         // .completed / .reminded / .none, in which case the buttons should
         // stay locked.
-        onMain { self.payFlowActive = GeofenceEventRouter.shared.isFlowActiveToday() }
+        onMain { self.payFlowActive = LegacyGeofenceEventRouter.shared.isFlowActiveToday() }
     }
 
     
@@ -2412,7 +2412,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         if c.identifier == Self.campusSentinelID { return }
         // Only re-lock if the user hasn't paid AND no follow-up reminders are pending.
         DispatchQueue.main.async {
-            if !self.paidToday && !GeofenceEventRouter.shared.isFlowActiveToday() {
+            if !self.paidToday && !LegacyGeofenceEventRouter.shared.isFlowActiveToday() {
                 self.payFlowActive = false
             }
         }
@@ -2994,7 +2994,7 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         switch response.actionIdentifier {
             
         case "PAY_MARK_PAID":
-            GeofenceEventRouter.shared.handleUserMarkedPaid()
+            LegacyGeofenceEventRouter.shared.handleUserMarkedPaid()
             DispatchQueue.main.async {
                 GeoManager.shared.payFlowActive = false
                 GeoManager.shared.paidToday = true
@@ -3004,18 +3004,18 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
             // The router compares this ID with the stored 30-minute request ID
             // to distinguish T0 from the second reminder.
             let idToPass = (response.notification.request.content.categoryIdentifier == "PAY_DECIDE") ? reqID : nil
-            GeofenceEventRouter.shared.handleUserSnooze(requestID: idToPass)
+            LegacyGeofenceEventRouter.shared.handleUserSnooze(requestID: idToPass)
             DispatchQueue.main.async {
-                GeoManager.shared.payFlowActive = GeofenceEventRouter.shared.isFlowActiveToday()
+                GeoManager.shared.payFlowActive = LegacyGeofenceEventRouter.shared.isFlowActiveToday()
             }
 
         case UNNotificationDefaultActionIdentifier:
             // User tapped the banner → record engagement but keep follow-up
             // reminders scheduled (user may not have paid yet).
             guard category == "PAY_OPEN" || category == "PAY_DECIDE" else { break }
-            GeofenceEventRouter.shared.handleUserOpenedNotification()
+            LegacyGeofenceEventRouter.shared.handleUserOpenedNotification()
             DispatchQueue.main.async {
-                GeoManager.shared.payFlowActive = GeofenceEventRouter.shared.isFlowActiveToday()
+                GeoManager.shared.payFlowActive = LegacyGeofenceEventRouter.shared.isFlowActiveToday()
                 GeoManager.shared.openAmp()
             }
             
