@@ -37,6 +37,7 @@
 		1F4C5BB82C4A001100A00001 /* DiagnosticsPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB72C4A001100A00001 /* DiagnosticsPolicy.swift */; };
 		1F4C5BBA2C4A001100A00001 /* OperationalDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BB92C4A001100A00001 /* OperationalDiagnostics.swift */; };
 		1F4C5BBC2C4A001100A00001 /* DiagnosticsPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BBB2C4A001100A00001 /* DiagnosticsPolicyTests.swift */; };
+		1F4C5BC02C4A001100A00001 /* RepositoryConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BBF2C4A001100A00001 /* RepositoryConfigurationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -63,6 +64,8 @@
 		1F4C5BB72C4A001100A00001 /* DiagnosticsPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/DiagnosticsPolicy.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5BB92C4A001100A00001 /* OperationalDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/OperationalDiagnostics.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5BBB2C4A001100A00001 /* DiagnosticsPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsPolicyTests.swift; sourceTree = "<group>"; };
+		1F4C5BBD2C4A001100A00001 /* AggieParkPlace/AggieParkPlace.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AggieParkPlace/AggieParkPlace.entitlements; sourceTree = SOURCE_ROOT; };
+		1F4C5BBF2C4A001100A00001 /* RepositoryConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepositoryConfigurationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -117,6 +120,7 @@
 				1F4C5BB72C4A001100A00001 /* DiagnosticsPolicy.swift */,
 				1F4C5BB92C4A001100A00001 /* OperationalDiagnostics.swift */,
 				1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */,
+				1F4C5BBD2C4A001100A00001 /* AggieParkPlace/AggieParkPlace.entitlements */,
 				1F4C5B872C4A001100A00001 /* Assets.xcassets */,
 			);
 			name = "";
@@ -132,6 +136,7 @@
 				1F4C5BA72C4A001100A00001 /* LocationLifecyclePlannerTests.swift */,
 				1F4C5BB52C4A001100A00001 /* NotificationDeliveryPolicyTests.swift */,
 				1F4C5BBB2C4A001100A00001 /* DiagnosticsPolicyTests.swift */,
+				1F4C5BBF2C4A001100A00001 /* RepositoryConfigurationTests.swift */,
 			);
 			name = AggieParkPlaceTests;
 			path = Tests/AggieParkPlaceCoreTests;
@@ -187,6 +192,11 @@
 				TargetAttributes = {
 					1F4C5B732C4A001100A00001 = {
 						CreatedOnToolsVersion = 16.0;
+						SystemCapabilities = {
+							com.apple.UserNotifications.time-sensitive = {
+								enabled = 1;
+							};
+						};
 					};
 					1F4C5B922C4A001100A00001 = {
 						CreatedOnToolsVersion = 16.0;
@@ -262,6 +272,7 @@
 				1F4C5BA82C4A001100A00001 /* LocationLifecyclePlannerTests.swift in Sources */,
 				1F4C5BB62C4A001100A00001 /* NotificationDeliveryPolicyTests.swift in Sources */,
 				1F4C5BBC2C4A001100A00001 /* DiagnosticsPolicyTests.swift in Sources */,
+				1F4C5BC02C4A001100A00001 /* RepositoryConfigurationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -396,6 +407,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = AggieParkPlace/AggieParkPlace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
@@ -423,6 +435,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = AggieParkPlace/AggieParkPlace.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";

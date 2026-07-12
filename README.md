@@ -7,15 +7,15 @@ This is a Swift-based iOS app that sends arrival alerts using geofencing, so stu
 Compared to Shortcuts on iPhone and other reminder apps, this one does not trigger false-positive alerts and will update the monitored region itself so that you don't have to manually adjust the lot being monitored.
 It ships with UC Davis as the example campus. You can adjust it to make it suitable for any other campus by changing a few constants. 
 
-Latest update: improved app lifecycle handling, background geofence recovery, notification action handling, and optional Firebase-backed enforcement reporting.
+Latest update: deterministic seeded-lot coverage, prompt-free background geofence recovery, notification-delivery diagnostics, and optional Firebase-backed enforcement reporting.
 
 ## Goal & Flow
-The goal of this app is to remind users to pay when users arrive in a campus lot, then it will fire a follow-up reminder if users ignore the first one. This app uses a two-layer geofence system where it sets a large campus “sentinel” region to wake the app when users get near campus, and it will monitor up to 19 small lot regions that will actually trigger the pay flow.
+The goal of this app is to remind users to pay when they arrive in a campus lot, then fire follow-up reminders if they ignore the first one. The current region budget is deterministic: 1 campus sentinel, 16 persistent seeded-lot anchors, and up to 3 dynamic search results (20 regions total). The 16 anchors cover all 42 seeded UC Davis parking entries in the built-in catalog.
 
 This app will fire the first alert when users enter a lot. The first alert allows the user to choose from getting a follow-up notification in 30 minutes or Paid (no later notification). After the second notification has been fired, if users ignore it, a final reminder will be sent 30 minutes later. There is only one chain per day, assuming that all users use a day pass that allows parking in all lots.
 
 The parking reminder flow is local. If users tap the alert, the app hands users off to the AIMS Mobile Pay website; if users' campus uses another provider, change accordingly.
-Optional enforcement reporting lets users report nearby parking enforcement. Reports are stored in Firestore with a location, timestamp, and anonymous device reporter ID, then filtered to recent reports near the campus center before showing an in-app warning or local notification.
+Optional enforcement reporting lets users report nearby parking enforcement. Reports are stored in Firestore with a location, timestamp, and pseudonymous app-generated reporter ID, then filtered before showing an in-app warning or local notification. The reminder repair does not add APNs, FCM, or a background server.
 
 ## Files and main pieces
 - AppCoordinator: wires up the shared GeoManager instance.  
@@ -36,16 +36,15 @@ Optional enforcement reporting lets users report nearby parking enforcement. Rep
 - campusCenter: latitude and longitude of your campus center.  
 - campusLatRange and campusLonRange: bounding box that keeps search results on campus.  
 - campusSearchSpan: MKLocalSearch span; smaller span means fewer off-campus results.  
-- desiredGeofenceRadius: meters for each lot geofence (defaults to 150 m).  
-- reshuffleThresholdMeters: how far the device must move before we re-pick the nearest lots (400 m by default).  
+- Region radii: the sentinel prefers 2,500 m and lot regions prefer 250 m; both are clamped to the device's reported maximum.
 - excludedCoordinates: list of coordinates to exclude (for example, nearby grocery store or mall lots that are free).
 
 ## How the app discovers and monitors lots
-When services start or the user moves a distance, `GeoManager.refreshLotsAndRegions()` runs an MKLocalSearch for "parking" centered on `campusCenter` and constrained by `campusSearchSpan`.
+On a normal foreground start, `GeoManager.refreshLotsAndRegions()` restores the deterministic seeded catalog and may run an MKLocalSearch for "parking" centered on `campusCenter` and constrained by `campusSearchSpan`.
 
-The results of the search are limited to `campusLatRange` and `campusLonRange`. Anything on the exclusion list is removed. From the filtered list, it picks the nearest 19 to users' current anchor, and it starts region monitoring for those 19 and always keeps one extra region armed.
+Search results are limited to `campusLatRange` and `campusLonRange`; exclusions and locations already covered by the persistent anchors are removed. At most 3 deterministic dynamic results supplement the 16 persistent anchors. A location-triggered background relaunch restores the sentinel and persistent anchors without searching, prompting, or depending on a fresh network response.
 
-For the campus sentinel, iOS will activate the app for region events. The large sentinel region around campus is always armed. It wakes the app when users approach campus, so we can refresh lot regions right on time. Also, it lets the app pause lot monitoring when users are far away (to save system work), while still staying ready.  
+For the campus sentinel, iOS can activate the app for region events. The large sentinel region around campus is always armed. It wakes the app when users approach campus, so the foreground-capable flow can refresh dynamic lot regions. Background recovery is prompt-free and persistent-only.
 When users enter the sentinel, the app refreshes lots and briefly turns on precision mode.  
 - Most of the time, we let Core Location run in a light mode. When users are near campus or near a monitored lot, the app will enable background updates, raise accuracy, set an automotive activity type, and run for ~90–120 seconds.  
 If during that window users' location fix shows users are already inside a lot region, the app fires the “you are in a UC Davis parking lot” alert, flips the pay flow to active, and ends precision mode early.
@@ -58,9 +57,14 @@ There is one chain per day. If users leave and re-enter multiple lots, it will n
 
 The app opens the AIMS Mobile Pay website in the browser as I couldn’t find the universal link for opening the AMP app; replace this if users' campus uses another provider.
 
-## Permissions, background, and first run
-On first launch, the app asks for When In Use location. After users start using it, it requests Always so alerts can fire in the background. It also asks for Notifications. If users decline, the UI shows a button to jump to Settings.  
-If the system launches the app because of a location event, AppDelegate wires the CLLocationManager to the shared GeoManager, re-arms the sentinel, and queries its state.
+## Permissions, background, notifications, and diagnostics
+On first launch, the app asks for When In Use location. From the foreground it can request Always Location so region events can wake the app in the background. Precise Location, Notifications, and Background App Refresh should be enabled for reliable arrival alerts. If permission is denied or no visible notification destination is enabled, the UI links to Settings and does not consume the reminder opportunity.
+
+If the system launches the app because of a location event, AppDelegate wires the CLLocationManager to the shared GeoManager, restores the sentinel plus persistent anchors, and queries their state without displaying permission prompts. iOS does not relaunch an app for new region events after the user explicitly force-quits it; reopen the app once to resume monitoring. A force-quit does not cancel local notifications that were already scheduled with the system.
+
+The collapsed **Diagnostics** panel shows the last observed authorization, precision, notification destinations, region counts, failures, fix freshness, reminder stage, and typed scheduling results. **Send test notification** creates an isolated five-second local notification and does not change the parking reminder chain. “Scheduled” means the notification request was accepted by iOS; it does not prove that a banner was visibly observed.
+
+The app uses Time Sensitive content only when the signed Time Sensitive entitlement is present and the current setting is enabled. Otherwise it falls back to an ordinary active notification. Disabled banners, sound, or Scheduled Summary can change when and how a notification is seen, and the diagnostics panel reports those available settings. Focus can also affect visibility, but the app cannot diagnose the active Focus state.
 
 ## Required setup to build and run
 Open `AggieParkPlace.xcodeproj` in Xcode.
@@ -72,7 +76,7 @@ To run on your iPhone:
 - If Xcode asks, change the bundle identifier to something unique under your account.
 - Select your iPhone as the run destination and press `Cmd + R`.
 - If prompted, enable Developer Mode on the iPhone in `Settings > Privacy & Security > Developer Mode`, restart the phone, then run again.
-- On first launch, allow notifications and location. For real background parking reminders, grant `Always` location access with precise location enabled.
+- On first launch, allow notifications and location. For real background parking reminders, grant `Always` location access with Precise Location and Background App Refresh enabled. Background the app for testing; do not force-quit it.
 
 Choose something modern (iOS 15 or later is typical). The code uses SwiftUI and modern Core Location.  
 **Info.plist:**  
@@ -80,7 +84,7 @@ Choose something modern (iOS 15 or later is typical). The code uses SwiftUI and 
 - `NSLocationAlwaysAndWhenInUseUsageDescription`
 
 **Optional Firebase enforcement reporting:**
-- Add Firebase packages: `FirebaseCore`, `FirebaseFirestore`, and `FirebaseFirestoreSwift`.
+- Add the current Firebase Apple SDK products `FirebaseCore` and `FirebaseFirestore`.
 - Add `GoogleService-Info.plist` to the app target.
 - Configure Firestore rules for the `ticket_reports` collection before shipping a shared build.
 
