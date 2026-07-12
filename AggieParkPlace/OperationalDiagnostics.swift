@@ -233,8 +233,8 @@ final class OperationalDiagnostics: ObservableObject, OperationalDiagnosticsReco
             content.body = test.body
             content.categoryIdentifier = test.categoryIdentifier
             content.userInfo = test.userInfo
-            NotificationHandler.configureDelivery(
-                for: content,
+            NotificationContentDeliveryConfigurator.configure(
+                content,
                 settings: settings,
                 preferredSound: .default
             )

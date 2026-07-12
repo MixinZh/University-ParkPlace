@@ -766,441 +766,22 @@ private struct DiagnosticsDisclosureView: View {
     }
 }
 
-// Top of class
-/// Phase 2.0 adds a longer global throttle + daily cap to block further banners that day.
-final class LegacyGeofenceEventRouter {
-    static let shared = LegacyGeofenceEventRouter()
-    private init() {}
-    
-    // Persisted pending IDs. The on-disk key for the final reminder is kept
-    // as "router.pending60ID" so older installs don't lose track of an
-    // already-scheduled notification on upgrade.
-    private var _pendingT0ID: String? {
-        get { UserDefaults.standard.string(forKey: UDKey.pendingT0ID) }
-        set { UserDefaults.standard.set(newValue, forKey: UDKey.pendingT0ID) }
-    }
-    private var _pending30ID: String? {
-        get { UserDefaults.standard.string(forKey: UDKey.pending30ID) }
-        set { UserDefaults.standard.set(newValue, forKey: UDKey.pending30ID) }
-    }
-    private var _pendingFinalID: String? {
-        get { UserDefaults.standard.string(forKey: UDKey.pendingFinalID) }
-        set { UserDefaults.standard.set(newValue, forKey: UDKey.pendingFinalID) }
-    }
-
-    private func cancelAllPendingLocked() {
-        var toCancel: [String] = []
-        if let a = _pendingT0ID { toCancel.append(a) }
-        if let b = _pending30ID { toCancel.append(b) }
-        if let c = _pendingFinalID { toCancel.append(c) }
-        if !toCancel.isEmpty {
-            NotificationHandler.cancelPending(toCancel)
-            // Also strip any of these that already fired, so a "Paid" tap in
-            // the 1-second window before T0 actually appears yanks the banner
-            // from the lock screen instead of leaving a stale "Tap to pay"
-            // alert sitting next to a "Paid today" UI.
-            NotificationHandler.removeDelivered(toCancel)
-        }
-        _pendingT0ID = nil
-        _pending30ID = nil
-        _pendingFinalID = nil
-        _flowExpiration = nil
-    }
-    
-    // MARK: - Phase 3 stubs (safe to add now)
-
-    func handleUserOpenedNotification() {
-        gateQueue.sync {
-            ensureDayContextLocked()
-            // Do NOT cancel pending follow-ups or mark completed here.
-            // The user only tapped the banner (redirected to AMP) and may
-            // not have paid. Let the 30m / 60m reminders fire as scheduled.
-            _lastNotifyAt = Date()
-        }
-    }
-
-    func handleUserMarkedPaid() {
-        var diagnosticStage = DiagnosticReminderStage.none
-        gateQueue.sync {
-            ensureDayContextLocked()
-            cancelAllPendingLocked()
-            _flowStage = .completed
-            _lastNotifyAt = Date()
-            diagnosticStage = diagnosticStageLocked()
-        }
-        OperationalDiagnostics.shared.updateReminderStage(diagnosticStage)
-    }
-
-    func handleUserSnooze(requestID: String?) {
-        var diagnosticStage = DiagnosticReminderStage.none
-        var suppression: DiagnosticReminderSuppressionReason?
-        gateQueue.sync {
-            ensureDayContextLocked()
-
-            // A non-nil requestID that doesn't match either banner from the
-            // *current* chain is a stranded reminder from a chain that has
-            // since been reset (e.g., the user ignored both T0 and the 30-min
-            // banner, the chain reset 35 min later, and a fresh chain
-            // started). Treating that tap as an in-app snooze used to
-            // regress the new chain back to .secondScheduled. Ignore it.
-            if let rid = requestID,
-               rid != _pendingT0ID,
-               rid != _pending30ID {
-                diagnosticStage = diagnosticStageLocked()
-                suppression = .staleAction
-                return
-            }
-
-            let cameFrom30 = (requestID != nil && requestID == _pending30ID)
-
-            if cameFrom30 {
-                // Snoozed the 30-minute reminder; schedule the final reminder
-                // 30 minutes later, which lands about one hour after T0.
-                // Cancel pending IDs to keep the T0/30/final invariant clean.
-                cancelAllPendingLocked()
-
-                let finalSeconds: TimeInterval = 30 * 60
-                let id = NotificationHandler.schedule(
-                    title: "Reminder: pay for parking",
-                    body: "Final reminder today.",
-                    category: "PAY_OPEN",
-                    in: finalSeconds
-                )
-                _pendingFinalID = id
-                _flowStage = .finalScheduled
-
-                // Persist an expiration timestamp so the flow auto-expires even
-                // if the app is suspended by iOS.
-                _flowExpiration = Date().addingTimeInterval(finalSeconds + 5 * 60)
-                _lastNotifyAt = Date()
-            } else if _flowStage == .finalScheduled {
-                // In-app "Remind me later" tapped while the final reminder is
-                // already scheduled — do not regress the stage or reschedule a
-                // 30-minute reminder. Just record the activity timestamp.
-                _lastNotifyAt = Date()
-            } else if _flowStage == .secondScheduled {
-                // Snoozed at T0 (banner OR in-app) → (re)schedule the 30-minute
-                // reminder from *now*. Clear pending IDs to maintain the
-                // invariant that the three pending IDs are mutually exclusive.
-                cancelAllPendingLocked()
-                let id = NotificationHandler.schedule(
-                    title: "Pay for parking?",
-                    body: "Mark as paid or get one more reminder.",
-                    category: "PAY_DECIDE",
-                    in: 30 * 60
-                )
-                _pending30ID = id
-                _flowStage = .secondScheduled
-                _lastNotifyAt = Date()
-            } else {
-                suppression = .staleAction
-            }
-            // Other states (.none, .completed, .reminded) are ignored:
-            //   • .none     — no chain has started yet; nothing to snooze.
-            //   • .completed — user already paid; do not un-complete the day.
-            //   • .reminded  — daily cap already hit; do not bypass it.
-            // These cases used to fall through to the else branch and silently
-            // start a fresh 30-min reminder, which let an in-app tap reset
-            // both the cap and the paid status.
-            diagnosticStage = diagnosticStageLocked()
-        }
-        OperationalDiagnostics.shared.updateReminderStage(diagnosticStage)
-        if let suppression {
-            OperationalDiagnostics.shared.recordReminderSuppression(suppression)
-        }
-    }
-
-    // MARK: - Phase 2.0 state (persisted)
-    private enum FlowStage: Int {
-        // Raw values are persisted in UserDefaults — never reorder. Raw value
-        // 1 was a never-assigned `.initialSent` case that was dropped; if any
-        // legacy install has it on disk, the getter falls back to `.none`.
-        case none            = 0
-        case secondScheduled = 2
-        case finalScheduled  = 3
-        case completed       = 4
-        case reminded        = 5
-    }
-
-    private func diagnosticStageLocked() -> DiagnosticReminderStage {
-        switch _flowStage {
-        case .none: return .none
-        case .secondScheduled: return .secondScheduled
-        case .finalScheduled, .reminded:
-            // Legacy `.reminded` had no reliable delivery callback. Keep it at
-            // the still-actionable final stage until the transactional reminder
-            // migration removes that obsolete state.
-            return .finalScheduled
-        case .completed: return .completed
-        }
-    }
-
-    func currentDiagnosticStage() -> DiagnosticReminderStage {
-        gateQueue.sync {
-            ensureDayContextLocked()
-            return diagnosticStageLocked()
-        }
-    }
-
-    // Keys for UserDefaults
-    private enum UDKey {
-        static let flowDay        = "router.flowDay"
-        static let flowStage      = "router.flowStage"
-        static let lastNotify     = "router.lastNotifyAt"
-        static let pendingT0ID    = "router.pendingT0ID"
-        static let pending30ID    = "router.pending30ID"
-        // Storage key kept as "router.pending60ID" for forward-compat with
-        // installs upgrading from before the `_pendingFinalID` rename.
-        static let pendingFinalID = "router.pending60ID"
-        static let flowExpiration = "router.flowExpiration"
-    }
-
-    // Global throttle (Phase 2.0): prevents rapid re-starts of today's chain
-    private let globalMinGap: TimeInterval = 120
-    // Not used to decide if today's chain may start—that’s globalMinGap + daily cap.
-
-    // After this much inactivity, an in-progress chain (not paid) is reset so
-    // a fresh re-entry into a lot can fire a new T0 banner. Without this, the
-    // user gets at most one notification per Pacific calendar day even if they
-    // park, leave, and re-park hours later.
-    //
-    // 35 min (not 30) so that the 30-min reminder firing exactly at the gap
-    // boundary doesn't immediately make the chain look stale to the next
-    // region-enter callback. The user still gets a fresh T0 if they re-park
-    // long after the reminder, just not in the same minute it's still buzzing
-    // on their lock screen.
-    private let chainResetGap: TimeInterval = 35 * 60
-    
-    // Day formatter (yyyy-MM-dd) — fixed Pacific time zone so the "day"
-    // boundary never shifts when the user changes time zones mid-chain.
-    private static let dayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "America/Los_Angeles") ?? .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
-    // Day + stage state
-    private var _flowDay: String? {
-        get { UserDefaults.standard.string(forKey: UDKey.flowDay) }
-        set { UserDefaults.standard.set(newValue, forKey: UDKey.flowDay) }
-    }
-    private var _flowStage: FlowStage {
-        get {
-            let raw = UserDefaults.standard.integer(forKey: UDKey.flowStage)
-            return FlowStage(rawValue: raw) ?? .none
-        }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: UDKey.flowStage) }
-    }
-    
-    private var _lastNotifyAt: Date? {
-        get { UserDefaults.standard.object(forKey: UDKey.lastNotify) as? Date }
-        set { UserDefaults.standard.set(newValue, forKey: UDKey.lastNotify) }
-    }
-
-    /// Persisted expiration date for the "finalScheduled" stage.
-    /// Replaces unreliable `asyncAfter` timers that never fire when suspended.
-    private var _flowExpiration: Date? {
-        get { UserDefaults.standard.object(forKey: UDKey.flowExpiration) as? Date }
-        set { UserDefaults.standard.set(newValue, forKey: UDKey.flowExpiration) }
-    }
-
-    // Helpers
-    private func todayString(_ date: Date = Date()) -> String {
-        Self.dayFormatter.string(from: date)
-    }
-
-    private func ensureDayContextLocked(now: Date = Date()) {
-        let today = todayString(now)
-        if _flowDay != today {
-            cancelAllPendingLocked()
-            _flowDay = today
-            _flowStage = .none
-            _lastNotifyAt = nil                  // ← reset daily throttle
-            _flowExpiration = nil
-        }
-        // Expire finalScheduled if the persisted expiration has passed
-        // (handles app suspension where asyncAfter won't fire).
-        if _flowStage == .finalScheduled, let exp = _flowExpiration, now >= exp {
-            if let id = _pendingFinalID { NotificationHandler.cancelPending([id]) }
-            _flowStage = .reminded
-            _pendingFinalID = nil
-            _flowExpiration = nil
-        }
-        // Reset a stale, in-progress chain so that a fresh re-entry into a
-        // lot can post a new T0 banner. Without this, the first entry of the
-        // day starts a chain that blocks every subsequent entry until
-        // midnight Pacific — re-parking a couple of hours later would
-        // silently fire nothing.
-        //
-        // `.reminded` is excluded: it's the terminal state after the final
-        // reminder fires without payment. The snooze handler explicitly
-        // documents that this state is the daily cap and must not be
-        // bypassed; previously this branch reset `.reminded` to `.none`
-        // after 35 min, which let a single day generate unlimited chains.
-        if _flowStage != .none && _flowStage != .completed && _flowStage != .reminded,
-           let last = _lastNotifyAt,
-           now.timeIntervalSince(last) >= chainResetGap {
-            cancelAllPendingLocked()
-            _flowStage = .none
-            _lastNotifyAt = nil
-        }
-    }
-
-    private func passesGlobalThrottleLocked(now: Date = Date()) -> Bool {
-        guard let last = _lastNotifyAt else { return true }
-        return now.timeIntervalSince(last) >= globalMinGap
-    }
-
-    private func canStartTodayLocked(now: Date = Date()) -> Bool {
-        ensureDayContextLocked(now: now)
-        // Only allow a chain if none has started today, and throttle bounce.
-        guard _flowStage == .none else { return false }
-        return passesGlobalThrottleLocked(now: now)
-    }
-
-    @discardableResult
-    private func markChainStartedLocked(now: Date = Date()) -> Bool {
-        guard canStartTodayLocked(now: now) else { return false }
-        // Stage is set to .secondScheduled by scheduleFollowUpsLocked immediately after,
-        // so we just mark the day and throttle here.
-        _flowDay = todayString(now)
-        _lastNotifyAt = now
-        return true
-    }
-
-    // Temporary micro-dedupe to absorb paired enter/inside callbacks
-    // AFTER (properties)
-    private let gateQueue = DispatchQueue(label: "LegacyGeofenceEventRouter.gate")
-
-    
-    // Inside GeofenceEventRouter
-    private func scheduleFollowUpsLocked() {
-        let id = NotificationHandler.schedule(
-            title: "Pay for parking?",
-            body: "Mark as paid or get one more reminder.",
-            category: "PAY_DECIDE",
-            in: 30 * 60,
-            completion: { error in
-                #if DEBUG
-                if error != nil {
-                    print("30-min reminder schedule failed")
-                }
-                #endif
-            }
-        )
-        _pending30ID = id
-        _flowStage = .secondScheduled
-        _lastNotifyAt = Date()
-    }
-
-    func handleRegionEnter(regionID: String) {
-        // Generate the T0 reqID up front so it can be persisted *inside* the
-        // gate alongside the chain's other pending IDs. Without this, an "I
-        // paid" tap during the 1-second pre-fire window had no ID to cancel.
-        let t0ID = UUID().uuidString
-        // Register before publishing the ID into router state. Notification
-        // action callbacks may arrive off-main and cancel as soon as the ID is
-        // visible; registering later could resurrect an already-canceled T0.
-        NotificationHandler.preparePendingSubmission(t0ID)
-        var shouldPostT0 = false
-        var diagnosticStage = DiagnosticReminderStage.none
-        gateQueue.sync {
-            if markChainStartedLocked() {
-                scheduleFollowUpsLocked()
-                _pendingT0ID = t0ID
-                shouldPostT0 = true
-            }
-            diagnosticStage = diagnosticStageLocked()
-        }
-        OperationalDiagnostics.shared.updateReminderStage(diagnosticStage)
-        if shouldPostT0 {
-            NotificationHandler.submitPreparedPayNow(
-                id: t0ID,
-                title: "Entered UC Davis parking",
-                body: "Tap to pay for parking."
-            )
-            DispatchQueue.main.async { GeoManager.shared.payFlowActive = true }
-        } else {
-            NotificationHandler.discardPendingSubmission(t0ID)
-            OperationalDiagnostics.shared.recordReminderSuppression(
-                .chainAlreadyActiveOrCapped
-            )
-        }
-    }
-
-    func handleRegionInside(regionID: String) {
-        let t0ID = UUID().uuidString
-        NotificationHandler.preparePendingSubmission(t0ID)
-        var shouldPostT0 = false
-        var diagnosticStage = DiagnosticReminderStage.none
-        gateQueue.sync {
-            if markChainStartedLocked() {
-                scheduleFollowUpsLocked()
-                _pendingT0ID = t0ID
-                shouldPostT0 = true
-            }
-            diagnosticStage = diagnosticStageLocked()
-        }
-        OperationalDiagnostics.shared.updateReminderStage(diagnosticStage)
-        if shouldPostT0 {
-            NotificationHandler.submitPreparedPayNow(
-                id: t0ID,
-                title: "In UC Davis parking",
-                body: "Tap to pay for parking."
-            )
-            DispatchQueue.main.async { GeoManager.shared.payFlowActive = true }
-        } else {
-            NotificationHandler.discardPendingSubmission(t0ID)
-            OperationalDiagnostics.shared.recordReminderSuppression(
-                .chainAlreadyActiveOrCapped
-            )
-        }
-    }
-
-    // MARK: - Public query for UI sync
-    /// Returns whether today's flow has reached `.completed` (user marked paid).
-    func isPaidToday() -> Bool {
-        var result = false
-        gateQueue.sync {
-            ensureDayContextLocked()
-            result = (_flowStage == .completed)
-        }
-        return result
-    }
-
-    /// Returns whether today's flow is active (chain started but not completed).
-    func isFlowActiveToday() -> Bool {
-        var result = false
-        gateQueue.sync {
-            ensureDayContextLocked()
-            let s = _flowStage
-            result = (s == .secondScheduled || s == .finalScheduled)
-        }
-        return result
-    }
-}
-
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    let notif = NotificationHandler()
-
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // Initialize the singleton and its CLLocationManager synchronously on
         // the main launch thread before any asynchronous notification callback
         // can become the first accessor.
         let geoManager = GeoManager.shared
-        let center = UNUserNotificationCenter.current()
+        let reminderServices = AppReminderServices.shared
         let launchContext: LocationLaunchContext = launchOptions?[.location] == nil
             ? .foreground
             : .backgroundLocation
         OperationalDiagnostics.shared.recordBackgroundLaunch(
             wasLocationLaunch: launchContext == .backgroundLocation
         )
-        center.delegate = notif
-        NotificationHandler.registerCategories(center)
+        reminderServices.configure()
+        reminderServices.handleLifecycleEntry(.applicationLaunch)
 
         // Configure Firebase once, then start Firestore-dependent services.
         configureOptionalFirebase()
@@ -1215,9 +796,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // delegate set in init(), so it receives pending region callbacks.
         // A second CLLocationManager here would just duplicate them.
         if launchContext == .backgroundLocation {
+            reminderServices.handleLifecycleEntry(.backgroundLocationLaunch)
             geoManager.resumeForBackgroundLocationLaunch()
         }
         return true
+    }
+
+    func applicationSignificantTimeChange(_ application: UIApplication) {
+        AppReminderServices.shared.handleLifecycleEntry(.significantTimeChange)
+        GeoManager.shared.syncPaidState()
     }
 
     private func configureOptionalFirebase() {
@@ -1506,9 +1093,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
             switch kind {
             case .entered:
-                LegacyGeofenceEventRouter.shared.handleRegionEnter(regionID: regionID)
+                AppReminderServices.shared.router.handleRegionEnter(regionID: regionID)
             case .inside:
-                LegacyGeofenceEventRouter.shared.handleRegionInside(regionID: regionID)
+                AppReminderServices.shared.router.handleRegionInside(regionID: regionID)
             }
             self.syncPaidState()
         }
@@ -1794,6 +1381,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     func handleForegroundRefresh() {
         // willEnterForeground is definitive user-visible intent even before
         // UIApplication reports the final active state.
+        AppReminderServices.shared.handleLifecycleEntry(.foreground)
         executeLifecycle(context: .foreground)
         checkNotificationAuthorization(context: .foreground)
         syncPaidState()
@@ -1806,7 +1394,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     /// window (final reminder + grace expires it), and `didExitRegion` no
     /// longer relocks while the chain is active.
     func syncPaidState() {
-        let router = LegacyGeofenceEventRouter.shared
+        let router = AppReminderServices.shared.router
         let paid = router.isPaidToday()
         let active = router.isFlowActiveToday()
         OperationalDiagnostics.shared.updateReminderStage(
@@ -1995,21 +1583,22 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     // In-app "I paid"
     func markPaidFromUI() {
-        LegacyGeofenceEventRouter.shared.handleUserMarkedPaid()
-        onMain {
-            self.payFlowActive = false
-            self.paidToday = true
-            self.stopPrecisionMode()
+        AppReminderServices.shared.router.handleUserMarkedPaid { [weak self] _ in
+            guard let self else { return }
+            self.syncPaidState()
+            self.onMain {
+                guard self.paidToday else { return }
+                self.payFlowActive = false
+                self.stopPrecisionMode()
+            }
         }
     }
 
     // In-app "Remind me later" (same as tapping banner action at T0)
     func remindLaterFromUI() {
-        LegacyGeofenceEventRouter.shared.handleUserSnooze(requestID: nil)
-        // Derive from router state — `handleUserSnooze` no-ops in
-        // .completed / .reminded / .none, in which case the buttons should
-        // stay locked.
-        onMain { self.payFlowActive = LegacyGeofenceEventRouter.shared.isFlowActiveToday() }
+        AppReminderServices.shared.router.handleUserSnooze { [weak self] _ in
+            self?.syncPaidState()
+        }
     }
 
     
@@ -2412,7 +2001,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         if c.identifier == Self.campusSentinelID { return }
         // Only re-lock if the user hasn't paid AND no follow-up reminders are pending.
         DispatchQueue.main.async {
-            if !self.paidToday && !LegacyGeofenceEventRouter.shared.isFlowActiveToday() {
+            if !self.paidToday && !AppReminderServices.shared.router.isFlowActiveToday() {
                 self.payFlowActive = false
             }
         }
@@ -2686,342 +2275,3 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         }
     }
 } // ← close GeoManager
-
-// MARK: - Notifications
-final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
-    private static let notificationCenter = UNUserNotificationCenter.current()
-    private static let settingsReader: NotificationSettingsReading = NotificationDeliveryAdapter(
-        center: notificationCenter
-    )
-    private static let submissionCoordinator = NotificationSubmissionCoordinator()
-
-    private enum SchedulingError: LocalizedError {
-        case notVisiblyDeliverable
-
-        var errorDescription: String? {
-            "Current notification settings cannot accept a visible alert."
-        }
-    }
-
-    private static func canSubmitVisibleNotification(
-        with settings: NotificationSettingsSnapshot
-    ) -> Bool {
-        let assessment = NotificationDeliveryPolicy.assess(settings)
-        return assessment.canSchedule && assessment.canPresentVisibly
-    }
-
-    private static func recordScheduleResult(
-        context: DiagnosticNotificationContext,
-        settings: NotificationSettingsSnapshot,
-        addErrorOccurred: Bool,
-        attemptedAt: Date
-    ) {
-        OperationalDiagnostics.shared.recordNotificationSchedule(
-            context: context,
-            result: DiagnosticScheduleOutcomePolicy.classify(
-                settings: settings,
-                addErrorOccurred: addErrorOccurred
-            ),
-            attemptedAt: attemptedAt
-        )
-    }
-
-    static func configureDelivery(
-        for content: UNMutableNotificationContent,
-        settings: NotificationSettingsSnapshot,
-        preferredSound: UNNotificationSound?
-    ) {
-        content.sound = settings.sound == .enabled ? preferredSound : nil
-        if #available(iOS 15.0, *) {
-            content.interruptionLevel = settings.timeSensitive == .enabled
-                ? .timeSensitive
-                : .active
-        }
-    }
-    
-    func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                willPresent notification: UNNotification,
-                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list, .sound])
-    }
-    
-    // Pre-register categories we’ll use in Phase 3 (harmless to register now)
-    static var payOpenCategory: UNNotificationCategory {
-        // Regular notification, no explicit actions; default tap opens AMP
-        UNNotificationCategory(identifier: "PAY_OPEN",
-                               actions: [],
-                               intentIdentifiers: [],
-                               options: [])
-    }
-    
-    static var payDecideCategory: UNNotificationCategory {
-        // Decision notification: “Paid” or “Remind me later”
-        let paid = UNNotificationAction(identifier: "PAY_MARK_PAID",
-                                        title: "Paid",
-                                        options: []) // no foreground needed
-        let later = UNNotificationAction(identifier: "PAY_REMIND_LATER",
-                                         title: "Remind me later",
-                                         options: []) // schedule follow-up later
-        return UNNotificationCategory(identifier: "PAY_DECIDE",
-                                      actions: [paid, later],
-                                      intentIdentifiers: [],
-                                      options: [])
-    }
-
-    static var reportAlertCategory: UNNotificationCategory {
-        UNNotificationCategory(identifier: "REPORT_ALERT",
-                               actions: [],
-                               intentIdentifiers: [],
-                               options: [])
-    }
-    
-    /// Register all categories at launch so actions can render when used
-    // AFTER (excerpt)
-    static func registerCategories(_ center: UNUserNotificationCenter = .current()) {
-        center.setNotificationCategories([
-            NotificationHandler.payOpenCategory,
-            NotificationHandler.payDecideCategory,
-            NotificationHandler.reportAlertCategory
-        ])
-    }
-    
-    static func preparePendingSubmission(_ id: String) {
-        submissionCoordinator.register(id)
-    }
-
-    static func discardPendingSubmission(_ id: String) {
-        submissionCoordinator.discard(id)
-    }
-
-    @discardableResult
-    static func submitPreparedPayNow(id: String,
-                                     title: String,
-                                     body: String) -> String {
-        let diagnosticAttemptedAt = Date()
-        settingsReader.snapshot { settings in
-            OperationalDiagnostics.shared.recordNotificationAssessment(
-                settings,
-                observedAt: diagnosticAttemptedAt
-            )
-            guard canSubmitVisibleNotification(with: settings) else {
-                submissionCoordinator.discard(id)
-                recordScheduleResult(
-                    context: .arrival,
-                    settings: settings,
-                    addErrorOccurred: false,
-                    attemptedAt: diagnosticAttemptedAt
-                )
-                OperationalDiagnostics.shared.recordReminderSuppression(
-                    .notificationSettings
-                )
-                #if DEBUG
-                print("notifyPayNow skipped: current settings cannot present visibly")
-                #endif
-                // Durable transaction rollback belongs to the reminder
-                // engine; this adapter adds no suppression or alternate
-                // persisted chain state here.
-                return
-            }
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
-            content.categoryIdentifier = "PAY_DECIDE"
-            configureDelivery(for: content, settings: settings, preferredSound: .default)
-
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-            let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-            submissionCoordinator.submitIfRegistered(id) {
-                notificationCenter.add(request) { error in
-                    recordScheduleResult(
-                        context: .arrival,
-                        settings: settings,
-                        addErrorOccurred: error != nil,
-                        attemptedAt: diagnosticAttemptedAt
-                    )
-                    if error != nil {
-                        OperationalDiagnostics.shared.recordReminderSuppression(
-                            .schedulingFailed
-                        )
-                    }
-                    // iOS only returns an error here for malformed requests; a
-                    // denied user sees no banner. Region preflight handles an
-                    // already-denied state; this second snapshot handles a
-                    // settings change while the request is being prepared.
-                    #if DEBUG
-                    if error != nil {
-                        print("notifyPayNow add failed")
-                    }
-                    #endif
-                }
-            }
-        }
-        return id
-    }
-
-    static func notifyEnforcementReport(count: Int) {
-        guard count > 0 else { return }
-        let id = "report.\(UUID().uuidString)"
-        let diagnosticAttemptedAt = Date()
-        submissionCoordinator.register(id)
-        settingsReader.snapshot { settings in
-            OperationalDiagnostics.shared.recordNotificationAssessment(
-                settings,
-                observedAt: diagnosticAttemptedAt
-            )
-            guard canSubmitVisibleNotification(with: settings) else {
-                submissionCoordinator.discard(id)
-                recordScheduleResult(
-                    context: .enforcement,
-                    settings: settings,
-                    addErrorOccurred: false,
-                    attemptedAt: diagnosticAttemptedAt
-                )
-                return
-            }
-            let content = UNMutableNotificationContent()
-            content.title = "Enforcement reported nearby"
-            content.body = (count == 1)
-                ? "A driver reported parking enforcement near campus."
-                : "\(count) drivers reported parking enforcement near campus."
-            content.categoryIdentifier = "REPORT_ALERT"
-            content.threadIdentifier = "enforcement-reports"
-            configureDelivery(for: content, settings: settings, preferredSound: .default)
-
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-            let request = UNNotificationRequest(
-                identifier: id,
-                content: content,
-                trigger: trigger
-            )
-            submissionCoordinator.submitIfRegistered(id) {
-                notificationCenter.add(request) { error in
-                    recordScheduleResult(
-                        context: .enforcement,
-                        settings: settings,
-                        addErrorOccurred: error != nil,
-                        attemptedAt: diagnosticAttemptedAt
-                    )
-                    #if DEBUG
-                    if error != nil {
-                        print("notifyEnforcementReport add failed")
-                    }
-                    #endif
-                }
-            }
-        }
-    }
-    
-    static func schedule(id: String = UUID().uuidString,
-                         title: String,
-                         body: String,
-                         category: String,
-                         in seconds: TimeInterval,
-                         sound: UNNotificationSound? = .default,
-                         completion: ((Error?) -> Void)? = nil) -> String {
-        // UNTimeIntervalNotificationTrigger requires interval > 0; clamp to avoid a crash.
-        let seconds = max(1, seconds)
-        let diagnosticAttemptedAt = Date()
-        submissionCoordinator.register(id)
-        settingsReader.snapshot { settings in
-            OperationalDiagnostics.shared.recordNotificationAssessment(
-                settings,
-                observedAt: diagnosticAttemptedAt
-            )
-            guard canSubmitVisibleNotification(with: settings) else {
-                submissionCoordinator.discard(id)
-                recordScheduleResult(
-                    context: .reminder,
-                    settings: settings,
-                    addErrorOccurred: false,
-                    attemptedAt: diagnosticAttemptedAt
-                )
-                OperationalDiagnostics.shared.recordReminderSuppression(
-                    .notificationSettings
-                )
-                completion?(SchedulingError.notVisiblyDeliverable)
-                return
-            }
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
-            content.categoryIdentifier = category
-            configureDelivery(for: content, settings: settings, preferredSound: sound)
-
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
-            let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-            submissionCoordinator.submitIfRegistered(id) {
-                notificationCenter.add(request) { error in
-                    recordScheduleResult(
-                        context: .reminder,
-                        settings: settings,
-                        addErrorOccurred: error != nil,
-                        attemptedAt: diagnosticAttemptedAt
-                    )
-                    if error != nil {
-                        OperationalDiagnostics.shared.recordReminderSuppression(
-                            .schedulingFailed
-                        )
-                    }
-                    completion?(error)
-                }
-            }
-        }
-        return id
-    }
-    
-    static func cancelPending(_ ids: [String]) {
-        submissionCoordinator.cancel(ids) {
-            notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
-        }
-    }
-    
-    static func removeDelivered(_ ids: [String]) {
-        notificationCenter.removeDeliveredNotifications(withIdentifiers: ids)
-    }
-    
-    func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                didReceive response: UNNotificationResponse,
-                                withCompletionHandler completionHandler: @escaping () -> Void) {
-        
-        let reqID = response.notification.request.identifier
-        if DiagnosticNotificationResponsePolicy.isStateNeutral(identifier: reqID) {
-            completionHandler()
-            return
-        }
-        let category = response.notification.request.content.categoryIdentifier
-        NotificationHandler.removeDelivered([reqID])
-        
-        switch response.actionIdentifier {
-            
-        case "PAY_MARK_PAID":
-            LegacyGeofenceEventRouter.shared.handleUserMarkedPaid()
-            DispatchQueue.main.async {
-                GeoManager.shared.payFlowActive = false
-                GeoManager.shared.paidToday = true
-            }
-
-        case "PAY_REMIND_LATER":
-            // The router compares this ID with the stored 30-minute request ID
-            // to distinguish T0 from the second reminder.
-            let idToPass = (response.notification.request.content.categoryIdentifier == "PAY_DECIDE") ? reqID : nil
-            LegacyGeofenceEventRouter.shared.handleUserSnooze(requestID: idToPass)
-            DispatchQueue.main.async {
-                GeoManager.shared.payFlowActive = LegacyGeofenceEventRouter.shared.isFlowActiveToday()
-            }
-
-        case UNNotificationDefaultActionIdentifier:
-            // User tapped the banner → record engagement but keep follow-up
-            // reminders scheduled (user may not have paid yet).
-            guard category == "PAY_OPEN" || category == "PAY_DECIDE" else { break }
-            LegacyGeofenceEventRouter.shared.handleUserOpenedNotification()
-            DispatchQueue.main.async {
-                GeoManager.shared.payFlowActive = LegacyGeofenceEventRouter.shared.isFlowActiveToday()
-                GeoManager.shared.openAmp()
-            }
-            
-        default:
-            break
-        }
-        completionHandler()
-    }
-}

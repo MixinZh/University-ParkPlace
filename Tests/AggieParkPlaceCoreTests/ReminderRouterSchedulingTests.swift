@@ -46,6 +46,25 @@ struct ReminderRouterSchedulingTests {
     }
 
     @Test
+    func everyCandidateIsDurablyJournaledBeforeSchedulerSubmission() {
+        let fixture = ReminderFixture(now: "2026-07-10T10:00:00-07:00")
+        var observedRoles: [ReminderRole] = []
+        fixture.scheduler.beforeSchedule = { request in
+            #expect(
+                fixture.store.loadCleanupJournal().requestIDs.contains(
+                    request.identifier
+                )
+            )
+            observedRoles.append(request.context.role)
+        }
+
+        fixture.router.handleRegionEnter(regionID: "ignored")
+
+        #expect(observedRoles == [.initial, .second])
+        #expect(fixture.store.cleanupJournal.isEmpty)
+    }
+
+    @Test
     func existingDurableChainBlocksNewEntryAndDefinesActiveState() throws {
         let fixture = ReminderFixture.startedAt("2026-07-10T10:00:00-07:00")
         let count = fixture.scheduler.requests.count

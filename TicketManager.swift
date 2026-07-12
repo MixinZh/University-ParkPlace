@@ -277,7 +277,7 @@ final class TicketManager: ObservableObject {
             return
         }
         lastLocalAlertAt = now
-        NotificationHandler.notifyEnforcementReport(count: count)
+        AppReminderServices.shared.scheduler.notifyEnforcementReport(count: count)
     }
 }
 #else

@@ -15,7 +15,11 @@ struct RepositoryConfigurationTests {
         "Sources/AggieParkPlaceCore/ReminderModels.swift",
         "Sources/AggieParkPlaceCore/ReminderEngine.swift",
         "AggieParkPlace/NotificationDeliveryAdapter.swift",
-        "AggieParkPlace/OperationalDiagnostics.swift"
+        "AggieParkPlace/OperationalDiagnostics.swift",
+        "AggieParkPlace/ReminderChainStore.swift",
+        "AggieParkPlace/UNReminderNotificationScheduler.swift",
+        "AggieParkPlace/NotificationHandler.swift",
+        "AggieParkPlace/AppReminderServices.swift"
     ]
 
     private let testSources = [
@@ -30,7 +34,14 @@ struct RepositoryConfigurationTests {
         "Tests/AggieParkPlaceCoreTests/PacificParkingCalendarTests.swift",
         "Tests/AggieParkPlaceCoreTests/ReminderChainStoreContractTests.swift",
         "Tests/AggieParkPlaceCoreTests/ReminderTestDoubles.swift",
-        "Tests/AggieParkPlaceCoreTests/ReminderRouterSchedulingTests.swift"
+        "Tests/AggieParkPlaceCoreTests/ReminderRouterSchedulingTests.swift",
+        "Tests/AggieParkPlaceCoreTests/ReminderRouterActionTests.swift",
+        "Tests/AggieParkPlaceCoreTests/ReminderLifecycleTests.swift",
+        "Tests/AggieParkPlaceCoreTests/ReminderChainPersistenceTests.swift",
+        "Tests/AggieParkPlaceCoreTests/ReminderNotificationMetadataTests.swift",
+        "Tests/AggieParkPlaceCoreTests/ReminderAppIntegrationContractTests.swift",
+        "Tests/AggieParkPlaceCoreTests/ReminderDurableStatePublicationTests.swift",
+        "Tests/AggieParkPlaceCoreTests/ReminderTriggerDatePolicyTests.swift"
     ]
 
     @Test

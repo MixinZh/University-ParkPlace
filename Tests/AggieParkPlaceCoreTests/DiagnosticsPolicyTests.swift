@@ -749,33 +749,33 @@ struct DiagnosticsPolicyTests {
     #if SWIFT_PACKAGE
     @Test
     func appResponseHandlerReturnsForDiagnosticPrefixBeforeAnyStatefulAction() throws {
-        let source = try appSource()
+        let source = try repositorySource(path: "AggieParkPlace/NotificationHandler.swift")
         let handlerStart = try #require(
             source.range(of: "didReceive response: UNNotificationResponse")
         )
         let handler = source[handlerStart.lowerBound...]
         let neutrality = try #require(
-            handler.range(
-                of: "DiagnosticNotificationResponsePolicy.isStateNeutral(identifier: reqID)"
-            )
+            handler.range(of: "ReminderNotificationResponsePolicy.classify")
         )
         let removal = try #require(
-            handler.range(of: "NotificationHandler.removeDelivered([reqID])")
+            handler.range(of: "scheduler.removeDelivered([request.identifier])")
         )
         let router = try #require(
-            handler.range(of: "LegacyGeofenceEventRouter.shared.handleUserMarkedPaid()")
+            handler.range(of: "router.handleNotificationPaid(context, completion: finish)")
         )
-        let earlyReturnWindow = handler[neutrality.lowerBound..<removal.lowerBound]
+        let earlyReturnWindow = handler[neutrality.lowerBound..<router.lowerBound]
 
         #expect(neutrality.lowerBound < removal.lowerBound)
         #expect(neutrality.lowerBound < router.lowerBound)
-        #expect(earlyReturnWindow.contains("completionHandler()"))
-        #expect(earlyReturnWindow.contains("return"))
+        #expect(earlyReturnWindow.contains("case .stateNeutral:"))
+        #expect(earlyReturnWindow.contains("completion.call(())"))
     }
 
     @Test
     func notificationDebugLogsDoNotExposeIdentifiersOrLocalizedErrors() throws {
         let source = try appSource()
+            + (try repositorySource(path: "AggieParkPlace/NotificationHandler.swift"))
+            + (try repositorySource(path: "AggieParkPlace/UNReminderNotificationScheduler.swift"))
 
         #expect(!source.contains("notifyPayNow skipped (id="))
         #expect(!source.contains("notifyPayNow add failed (id="))
@@ -815,13 +815,49 @@ struct DiagnosticsPolicyTests {
         let adapter = try repositorySource(
             path: "AggieParkPlace/OperationalDiagnostics.swift"
         )
+        let scheduler = try repositorySource(
+            path: "AggieParkPlace/UNReminderNotificationScheduler.swift"
+        )
+        let engine = try repositorySource(
+            path: "Sources/AggieParkPlaceCore/ReminderEngine.swift"
+        )
 
         #expect(app.contains("notificationObservationGate.begin()"))
         #expect(app.contains("notificationObservationGate.accepts(observation)"))
         #expect(
-            app.components(
-                separatedBy: "recordNotificationAssessment(\n                settings,\n                observedAt: diagnosticAttemptedAt"
-            ).count - 1 == 3
+            scheduler.components(separatedBy: "recordNotificationAssessment(").count - 1
+                == 3
+        )
+        let registration = try #require(
+            scheduler.range(of: "submissions.register(identifier)")
+        )
+        let scheduleEntry = try #require(scheduler.range(of: "func schedule("))
+        let settings = try #require(
+            scheduler.range(
+                of: "settingsReader.snapshot",
+                range: scheduleEntry.lowerBound..<scheduler.endIndex
+            )
+        )
+        let assessment = try #require(
+            scheduler.range(
+                of: "diagnostics.recordNotificationAssessment",
+                range: settings.lowerBound..<scheduler.endIndex
+            )
+        )
+        let add = try #require(
+            scheduler.range(
+                of: "center.add(systemRequest)",
+                range: assessment.lowerBound..<scheduler.endIndex
+            )
+        )
+        #expect(registration.lowerBound < scheduleEntry.lowerBound)
+        #expect(settings.lowerBound < assessment.lowerBound)
+        #expect(assessment.lowerBound < add.lowerBound)
+        #expect(engine.contains("scheduler.prepare(attempt.initialID)"))
+        #expect(engine.contains("scheduler.prepare(attempt.secondID)"))
+        #expect(
+            engine.components(separatedBy: "scheduler.prepare(attempt.candidateID)").count - 1
+                == 2
         )
         #expect(
             adapter.contains(

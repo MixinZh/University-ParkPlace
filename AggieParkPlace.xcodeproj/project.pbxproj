@@ -44,6 +44,17 @@
 		1F4C5BC82C4A001100A00001 /* ReminderEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BC72C4A001100A00001 /* ReminderEngine.swift */; };
 		1F4C5BCA2C4A001100A00001 /* ReminderTestDoubles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BC92C4A001100A00001 /* ReminderTestDoubles.swift */; };
 		1F4C5BCC2C4A001100A00001 /* ReminderRouterSchedulingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BCB2C4A001100A00001 /* ReminderRouterSchedulingTests.swift */; };
+		1F4C5BCE2C4A001100A00001 /* ReminderChainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BCD2C4A001100A00001 /* ReminderChainStore.swift */; };
+		1F4C5BD02C4A001100A00001 /* UNReminderNotificationScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BCF2C4A001100A00001 /* UNReminderNotificationScheduler.swift */; };
+		1F4C5BD22C4A001100A00001 /* NotificationHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD12C4A001100A00001 /* NotificationHandler.swift */; };
+		1F4C5BD42C4A001100A00001 /* AppReminderServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD32C4A001100A00001 /* AppReminderServices.swift */; };
+		1F4C5BD62C4A001100A00001 /* ReminderRouterActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD52C4A001100A00001 /* ReminderRouterActionTests.swift */; };
+		1F4C5BD82C4A001100A00001 /* ReminderLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD72C4A001100A00001 /* ReminderLifecycleTests.swift */; };
+		1F4C5BDA2C4A001100A00001 /* ReminderChainPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BD92C4A001100A00001 /* ReminderChainPersistenceTests.swift */; };
+		1F4C5BDC2C4A001100A00001 /* ReminderNotificationMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BDB2C4A001100A00001 /* ReminderNotificationMetadataTests.swift */; };
+		1F4C5BDE2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */; };
+		1F4C5BE02C4A001100A00001 /* ReminderDurableStatePublicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */; };
+		1F4C5BE22C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -78,6 +89,17 @@
 		1F4C5BC72C4A001100A00001 /* ReminderEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AggieParkPlaceCore/ReminderEngine.swift; sourceTree = SOURCE_ROOT; };
 		1F4C5BC92C4A001100A00001 /* ReminderTestDoubles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderTestDoubles.swift; sourceTree = "<group>"; };
 		1F4C5BCB2C4A001100A00001 /* ReminderRouterSchedulingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderRouterSchedulingTests.swift; sourceTree = "<group>"; };
+		1F4C5BCD2C4A001100A00001 /* ReminderChainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/ReminderChainStore.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BCF2C4A001100A00001 /* UNReminderNotificationScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/UNReminderNotificationScheduler.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BD12C4A001100A00001 /* NotificationHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/NotificationHandler.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BD32C4A001100A00001 /* AppReminderServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AggieParkPlace/AppReminderServices.swift; sourceTree = SOURCE_ROOT; };
+		1F4C5BD52C4A001100A00001 /* ReminderRouterActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderRouterActionTests.swift; sourceTree = "<group>"; };
+		1F4C5BD72C4A001100A00001 /* ReminderLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderLifecycleTests.swift; sourceTree = "<group>"; };
+		1F4C5BD92C4A001100A00001 /* ReminderChainPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderChainPersistenceTests.swift; sourceTree = "<group>"; };
+		1F4C5BDB2C4A001100A00001 /* ReminderNotificationMetadataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderNotificationMetadataTests.swift; sourceTree = "<group>"; };
+		1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderAppIntegrationContractTests.swift; sourceTree = "<group>"; };
+		1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderDurableStatePublicationTests.swift; sourceTree = "<group>"; };
+		1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderTriggerDatePolicyTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -133,6 +155,10 @@
 				1F4C5BC12C4A001100A00001 /* ReminderModels.swift */,
 				1F4C5BC72C4A001100A00001 /* ReminderEngine.swift */,
 				1F4C5BB92C4A001100A00001 /* OperationalDiagnostics.swift */,
+				1F4C5BCD2C4A001100A00001 /* ReminderChainStore.swift */,
+				1F4C5BCF2C4A001100A00001 /* UNReminderNotificationScheduler.swift */,
+				1F4C5BD12C4A001100A00001 /* NotificationHandler.swift */,
+				1F4C5BD32C4A001100A00001 /* AppReminderServices.swift */,
 				1F4C5B7E2C4A001100A00001 /* AggieParkPlace/Info.plist */,
 				1F4C5BBD2C4A001100A00001 /* AggieParkPlace/AggieParkPlace.entitlements */,
 				1F4C5B872C4A001100A00001 /* Assets.xcassets */,
@@ -155,6 +181,13 @@
 				1F4C5BC52C4A001100A00001 /* ReminderChainStoreContractTests.swift */,
 				1F4C5BC92C4A001100A00001 /* ReminderTestDoubles.swift */,
 				1F4C5BCB2C4A001100A00001 /* ReminderRouterSchedulingTests.swift */,
+				1F4C5BD52C4A001100A00001 /* ReminderRouterActionTests.swift */,
+				1F4C5BD72C4A001100A00001 /* ReminderLifecycleTests.swift */,
+				1F4C5BD92C4A001100A00001 /* ReminderChainPersistenceTests.swift */,
+				1F4C5BDB2C4A001100A00001 /* ReminderNotificationMetadataTests.swift */,
+				1F4C5BDD2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift */,
+				1F4C5BDF2C4A001100A00001 /* ReminderDurableStatePublicationTests.swift */,
+				1F4C5BE12C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift */,
 			);
 			name = AggieParkPlaceTests;
 			path = Tests/AggieParkPlaceCoreTests;
@@ -278,6 +311,10 @@
 				1F4C5BC22C4A001100A00001 /* ReminderModels.swift in Sources */,
 				1F4C5BC82C4A001100A00001 /* ReminderEngine.swift in Sources */,
 				1F4C5BBA2C4A001100A00001 /* OperationalDiagnostics.swift in Sources */,
+				1F4C5BCE2C4A001100A00001 /* ReminderChainStore.swift in Sources */,
+				1F4C5BD02C4A001100A00001 /* UNReminderNotificationScheduler.swift in Sources */,
+				1F4C5BD22C4A001100A00001 /* NotificationHandler.swift in Sources */,
+				1F4C5BD42C4A001100A00001 /* AppReminderServices.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -297,6 +334,13 @@
 				1F4C5BC62C4A001100A00001 /* ReminderChainStoreContractTests.swift in Sources */,
 				1F4C5BCA2C4A001100A00001 /* ReminderTestDoubles.swift in Sources */,
 				1F4C5BCC2C4A001100A00001 /* ReminderRouterSchedulingTests.swift in Sources */,
+				1F4C5BD62C4A001100A00001 /* ReminderRouterActionTests.swift in Sources */,
+				1F4C5BD82C4A001100A00001 /* ReminderLifecycleTests.swift in Sources */,
+				1F4C5BDA2C4A001100A00001 /* ReminderChainPersistenceTests.swift in Sources */,
+				1F4C5BDC2C4A001100A00001 /* ReminderNotificationMetadataTests.swift in Sources */,
+				1F4C5BDE2C4A001100A00001 /* ReminderAppIntegrationContractTests.swift in Sources */,
+				1F4C5BE02C4A001100A00001 /* ReminderDurableStatePublicationTests.swift in Sources */,
+				1F4C5BE22C4A001100A00001 /* ReminderTriggerDatePolicyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
