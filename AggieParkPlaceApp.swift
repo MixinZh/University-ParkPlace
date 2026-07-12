@@ -557,127 +557,137 @@ struct ContentView: View {
 
     var body: some View {
         AdaptiveGlassGroup(spacing: 14) {
-            VStack(spacing: 0) {
-                Spacer(minLength: 220)
+            GeometryReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        Text("Aggie ParkPlace")
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundColor(Brand.primaryText)
+                            .padding(.bottom, 10)
 
-                Text("Aggie ParkPlace")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundColor(Brand.primaryText)
-                    .padding(.bottom, 10)
+                        Text("Notifies you when you enter a UC Davis lot.")
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundColor(Brand.secondaryText)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .allowsTightening(true)
+                            .frame(maxWidth: 340)
+                            .padding(.bottom, 22)
 
-                Text("Notifies you when you enter a UC Davis lot.")
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundColor(Brand.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .allowsTightening(true)
-                    .frame(maxWidth: 340)
-                    .padding(.bottom, 22)
+                        if !ticketManager.recentReports.isEmpty {
+                            HStack(spacing: 10) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundColor(Brand.gold)
+                                Text("Enforcement reported nearby!")
+                                    .font(.headline)
+                                    .foregroundColor(Brand.cream)
+                                Spacer()
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity)
+                            .appGlassPanel(
+                                cornerRadius: 12,
+                                tint: Brand.navy.opacity(0.55),
+                                fallbackFill: Brand.navy
+                            )
+                            .padding(.bottom, 18)
+                        }
 
-                if !ticketManager.recentReports.isEmpty {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(Brand.gold)
-                        Text("Enforcement reported nearby!")
-                            .font(.headline)
-                            .foregroundColor(Brand.cream)
-                        Spacer()
-                    }
-                    .padding()
-                    .frame(maxWidth: .infinity)
-                    .appGlassPanel(
-                        cornerRadius: 12,
-                        tint: Brand.navy.opacity(0.55),
-                        fallbackFill: Brand.navy
-                    )
-                    .padding(.bottom, 18)
-                }
-
-                VStack(spacing: 6) {
-                    Text("Location permission: \(geo.permissionLabel)")
-                        .font(.subheadline)
-                        .foregroundColor(Brand.tertiaryText)
-                    Text("Arrival alerts require “Always” Location and Notifications.")
-                        .font(.footnote)
-                        .foregroundColor(Brand.tertiaryText)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .frame(maxWidth: 300)
-                }
-                .padding(.bottom, 38)
-
-                LoadingButton(title: "Refresh lots now", isLoading: $geo.isSearching) {
-                    geo.checkAuthorizationAndProceed()
-                }
-                .padding(.bottom, 18)
-
-                StatusBar(text: geo.statusText)
-                    .foregroundColor(Brand.tertiaryText)
-                    .padding(.bottom, 26)
-
-                if geo.needsSettingsHop {
-                    Button("Open Settings") { geo.openSettings() }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundColor(Brand.actionBlue)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .appGlassCapsule(
-                            tint: Brand.blue.opacity(0.12),
-                            interactive: true,
-                            fallbackFill: Brand.blue.opacity(0.12)
-                        )
-                        .padding(.bottom, 16)
-                }
-
-                PayControlsView()
-
-                if geo.needsAlwaysUpgrade {
-                    Button {
-                        geo.openSettings()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                            Text("Background alerts off — tap to enable Always location")
-                                .lineLimit(2)
+                        VStack(spacing: 6) {
+                            Text("Location permission: \(geo.permissionLabel)")
+                                .font(.subheadline)
+                                .foregroundColor(Brand.tertiaryText)
+                            Text("Arrival alerts require “Always” Location and Notifications.")
+                                .font(.footnote)
+                                .foregroundColor(Brand.tertiaryText)
                                 .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .frame(maxWidth: 300)
+                        }
+                        .padding(.bottom, 38)
+
+                        LoadingButton(title: "Refresh lots now", isLoading: $geo.isSearching) {
+                            geo.checkAuthorizationAndProceed()
+                        }
+                        .padding(.bottom, 18)
+
+                        StatusBar(text: geo.statusText)
+                            .foregroundColor(Brand.tertiaryText)
+                            .padding(.bottom, 26)
+
+                        if geo.needsSettingsHop {
+                            Button("Open Settings") { geo.openSettings() }
+                                .font(.footnote.weight(.semibold))
+                                .foregroundColor(Brand.actionBlue)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .appGlassCapsule(
+                                    tint: Brand.blue.opacity(0.12),
+                                    interactive: true,
+                                    fallbackFill: Brand.blue.opacity(0.12)
+                                )
+                                .padding(.bottom, 16)
+                        }
+
+                        PayControlsView()
+
+                        if geo.needsAlwaysUpgrade {
+                            Button {
+                                geo.openSettings()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                    Text("Background alerts off — tap to enable Always location")
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                }
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundColor(Brand.readyGoldText)
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .appGlassCapsule(
+                                tint: Brand.gold.opacity(0.28),
+                                interactive: true,
+                                fallbackFill: Brand.gold.opacity(0.28)
+                            )
+                            .padding(.top, 16)
+                        }
+
+                        if geo.notificationDenied {
+                            Button("Enable notifications") { geo.openSettings() }
+                                .font(.footnote.weight(.semibold))
+                                .foregroundColor(Brand.readyGoldText)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .appGlassCapsule(
+                                    tint: Brand.gold.opacity(0.28),
+                                    interactive: true,
+                                    fallbackFill: Brand.gold.opacity(0.28)
+                                )
+                                .padding(.top, 16)
                         }
                     }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundColor(Brand.readyGoldText)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .appGlassCapsule(
-                        tint: Brand.gold.opacity(0.28),
-                        interactive: true,
-                        fallbackFill: Brand.gold.opacity(0.28)
-                    )
-                    .padding(.top, 16)
+                    .padding(.horizontal, 34)
+                    .padding(.top, topPadding(for: proxy.size.height))
+                    .padding(.bottom, bottomPadding(for: proxy.size.height))
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: proxy.size.height)
                 }
-
-                if geo.notificationDenied {
-                    Button("Enable notifications") { geo.openSettings() }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundColor(Brand.readyGoldText)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .appGlassCapsule(
-                            tint: Brand.gold.opacity(0.28),
-                            interactive: true,
-                            fallbackFill: Brand.gold.opacity(0.28)
-                        )
-                        .padding(.top, 16)
+                .background(Brand.screenBackground.ignoresSafeArea())
+                .animation(nil, value: geo.statusText)
+                .animation(nil, value: geo.permissionLabel)
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                    geo.handleForegroundRefresh()
                 }
-
-                Spacer(minLength: 90)
-            }
-            .padding(.horizontal, 34)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Brand.screenBackground.ignoresSafeArea())
-            // 👇 Put them HERE on the OUTERMOST container
-            .animation(nil, value: geo.statusText)
-            .animation(nil, value: geo.permissionLabel)
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                geo.handleForegroundRefresh()
             }
         }
+    }
+
+    private func topPadding(for height: CGFloat) -> CGFloat {
+        min(max(height * 0.12, 24), 96)
+    }
+
+    private func bottomPadding(for height: CGFloat) -> CGFloat {
+        min(max(height * 0.08, 32), 72)
     }
 }
 
