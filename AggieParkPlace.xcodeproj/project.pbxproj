@@ -267,11 +267,6 @@
 				TargetAttributes = {
 					1F4C5B732C4A001100A00001 = {
 						CreatedOnToolsVersion = 16.0;
-						SystemCapabilities = {
-							com.apple.UserNotifications.time-sensitive = {
-								enabled = 1;
-							};
-						};
 					};
 					1F4C5B922C4A001100A00001 = {
 						CreatedOnToolsVersion = 16.0;

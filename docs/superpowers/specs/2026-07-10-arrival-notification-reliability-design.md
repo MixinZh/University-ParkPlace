@@ -2,6 +2,8 @@
 
 **Status:** Approved for implementation on 2026-07-10.
 
+> **Superseded arrival-authority decision (2026-07-13):** Physical-device evidence showed a parking notification firing during a highway pass without a real lot entry. That invalidates the statement below that direct region entry is authoritative. Region entry and inside-state callbacks are now wake hints only; the replacement behavior is specified in [Highway False-Positive Arrival Prevention Design](2026-07-13-highway-false-positive-arrival-design.md). The coverage, lifecycle, reconciliation, and diagnostics evidence in this document remains historical context.
+
 **Goal:** Reliably notify a user who leaves Aggie ParkPlace installed and eligible for background execution, grants notification permission and Always location access, and then enters any seeded UC Davis parking lot.
 
 **Supported systems:** iPhone, iOS 15 and later. The design keeps `CLCircularRegion` compatibility for the existing deployment target and does not require iOS 17's `CLMonitor`.

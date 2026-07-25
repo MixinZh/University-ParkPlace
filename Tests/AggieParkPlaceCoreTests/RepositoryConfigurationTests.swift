@@ -4,7 +4,7 @@ import Testing
 @Suite("RepositoryConfigurationTests")
 struct RepositoryConfigurationTests {
     @Test
-    func timeSensitiveEntitlementIsEnabledAndGroupOnly() throws {
+    func personalTeamSigningExcludesRestrictedCapabilitiesAndKeepsEntitlementsGroupOnly() throws {
         let graph = try ProjectGraph(root: repositoryRoot)
         let entitlementURL = repositoryRoot
             .appendingPathComponent("AggieParkPlace/AggieParkPlace.entitlements")
@@ -14,10 +14,7 @@ struct RepositoryConfigurationTests {
                 as? [String: Any]
         )
 
-        #expect(
-            entitlement["com.apple.developer.usernotifications.time-sensitive"] as? Bool
-                == true
-        )
+        #expect(entitlement["com.apple.developer.usernotifications.time-sensitive"] == nil)
 
         let references = graph.fileReferences(
             path: "AggieParkPlace/AggieParkPlace.entitlements"
@@ -54,10 +51,7 @@ struct RepositoryConfigurationTests {
         )
 
         let capabilities = try graph.systemCapabilities(targetID: app.id)
-        #expect(
-            (capabilities["com.apple.UserNotifications.time-sensitive"] as? [String: Any])?["enabled"]
-                .map(String.init(describing:)) == "1"
-        )
+        #expect(capabilities["com.apple.UserNotifications.time-sensitive"] == nil)
         #expect(capabilities["com.apple.Push"] == nil)
     }
 
@@ -176,6 +170,15 @@ struct RepositoryConfigurationTests {
     }
 
     @Test
+    func notificationSettingsUIUsesCurrentIOS15CompatibleState() throws {
+        let appSource = try source("AggieParkPlaceApp.swift")
+
+        #expect(!appSource.contains("geo.notificationDenied"))
+        #expect(appSource.contains("if !geo.notificationDeliveryWarnings.isEmpty"))
+        #expect(!appSource.contains(".fontWeight("))
+    }
+
+    @Test
     func firebaseGeoPointsStayExplicitlyQualified() throws {
         let source = try source("TicketManager.swift")
         #expect(source.contains("as? FirebaseFirestore.GeoPoint"))
@@ -192,6 +195,12 @@ struct RepositoryConfigurationTests {
             "up to 3 dynamic",
             "2,500 m",
             "250 m",
+            "wake hints",
+            "three qualifying observations",
+            "20 continuous seconds",
+            "125 m",
+            "1.5 m/s",
+            "point-centered circles",
             "Always Location",
             "Background App Refresh",
             "force-quit",

@@ -1,14 +1,37 @@
 # Arrival Notification Verification Checklist
 
-Verified on 2026-07-11 at implementation commit `57b785c388ca27eda8379b48e5cc70603901a7f9`.
+## 2026-07-13 highway false-positive repair
 
-## Evidence boundary
+The 250 m Core Location regions are wake hints only. They must not schedule an arrival reminder. One wake starts a maximum 90-second confirmation session; duplicates do not extend it. Confirmation requires at least three qualifying observations spanning 20 continuous seconds, with no sample gap over 10 seconds and no displacement over 25 m. Every qualifying observation must be 0–10 seconds old, have positive horizontal accuracy no worse than 35 m, have valid speed no greater than 1.5 m/s with speed accuracy no worse than 2 m/s, and be within 125 m of one of the 42 seeded centers.
+
+The catalog uses point-centered circles rather than surveyed parking polygons. Automated tests prove the gate and routing boundary, but the highway/adjacent-road and real-lot rows below remain physical-device acceptance gates.
+
+### Current automated and Xcode verification
+
+Reverified on 2026-07-25 from the `codex/release-v1.0.0` release branch after the stationary-confirmation implementation:
+
+| Check | Status | Evidence |
+|---|---|---|
+| Fresh complete SwiftPM suite | PASS | 313 tests in 24 suites, zero failures |
+| App-hosted tests | PASS | iPhone 17 Pro simulator on iOS 26.5; 307 tests in 24 suites, zero failures |
+| Debug simulator compilation | PASS | Built during hosted tests and the analyze action with signing disabled |
+| Release generic-device compilation | PASS | `Release-iphoneos` build succeeded with signing disabled |
+| Xcode analyze | PASS | Debug generic iOS Simulator analyze succeeded |
+| Static repository validation | PASS | All 45 tracked Swift files parsed; PBX project, Info plist, entitlement, privacy manifest, and shared scheme linted; `git diff --check` passed |
+| Built bundle/privacy | PASS | `UIBackgroundModes = [location]`; bundled privacy manifest exactly matches source and declares UserDefaults `CA92.1` plus system boot time `35F9.1`; no Firebase configuration or embedded profile |
+| Physical notification behavior | BLOCKED | Requires the signed-iPhone highway and real-lot matrix below |
+
+## Historical 2026-07-11 reliability evidence
+
+The historical snapshot below was verified at implementation commit `57b785c388ca27eda8379b48e5cc70603901a7f9`. Its old test counts and Xcode availability describe that run, not the 2026-07-13 stationary-confirmation repair.
+
+### Evidence boundary
 
 The repaired policies, persistence, project wiring, and combined responsive-layout source were verified locally. This Mac uses Command Line Tools (`/Library/Developer/CommandLineTools`) with Swift 6.3.3; `xcodebuild` exits 1 because full Xcode is unavailable. Simulator builds, app-hosted tests, signed bundle inspection, and physical-iPhone behavior are therefore **BLOCKED**, not passed.
 
 The user's pre-repair report is a baseline only: permissions were granted, the app remained in the app switcher (it was not force-quit), and no parking-entry notification appeared. That report does not validate the repaired build.
 
-## Automated and static results
+### Automated and static results
 
 | Check | Status | Evidence |
 |---|---|---|
@@ -26,7 +49,7 @@ The user's pre-repair report is a baseline only: permissions were granted, the a
 
 The Swift package linker emits a known environment warning because the Command Line Tools Testing framework targets macOS 14 while the package declares macOS 13. Tests execute successfully on this macOS host; this is not evidence of a warning-free iOS app build.
 
-## Full Xcode and signing gates
+### Full Xcode and signing gates
 
 | Check | Status | Required evidence |
 |---|---|---|
@@ -47,8 +70,14 @@ For each future run, record the exact commit, iPhone model/iOS, Always/Precise p
 | Fresh install; grant Notifications, Precise, and Always Location | BLOCKED | Permissions/settings become ready without consuming a reminder |
 | Five-second test while app is foregrounded | BLOCKED | Direct test request accepted and a visible foreground notification appears |
 | Five-second test while phone is locked | BLOCKED | Lock Screen notification appears according to current settings |
-| Background lot entry without force-quit | BLOCKED | One arrival request is scheduled and visibly delivered |
-| App opened while already inside a lot | BLOCKED | Fresh-fix containment recovery starts exactly one chain |
+| Normal-speed highway pass beside monitored regions | BLOCKED | Region diagnostics may record a wake; movement resets confirmation and no arrival request is scheduled |
+| Stop-and-go traffic or traffic-light stop under 20 seconds | BLOCKED | No arrival request is scheduled; resumed movement resets the low-motion window |
+| Moving through a parking lot | BLOCKED | No arrival request is scheduled until stationary evidence independently reaches the threshold |
+| Stationary in a real lot for less than 20 seconds | BLOCKED | No arrival request is scheduled |
+| Stationary in a real lot at exactly/over 20 seconds | BLOCKED | With at least 3 qualifying samples and no gap over 10 seconds, exactly one arrival request is scheduled and visibly delivered |
+| Background locked-device lot entry without force-quit | BLOCKED | One bounded confirmation session runs, then one arrival request is scheduled and visibly delivered after confirmation |
+| App opened while already inside a lot | BLOCKED | A fresh near-site fix starts the same 20-second confirmation gate; no direct containment bypass exists |
+| Aggregate confirmation diagnostics | BLOCKED | Candidate, quality wait, stationary start, reset, timeout/cancel, and confirm states are visible without coordinates, exact speed, site IDs/names, or region IDs |
 | Central seeded lot | BLOCKED | Arrival works on an isolated clean chain/day |
 | Eastern seeded lot | BLOCKED | Arrival works on a different isolated clean chain/day |
 | Western seeded lot | BLOCKED | Arrival works on a different isolated clean chain/day |

@@ -59,6 +59,7 @@ enum DiagnosticEventKind: String, Codable, CaseIterable, Sendable {
     case diagnosticTestSchedule
     case backgroundLaunch
     case reminderSuppression
+    case arrivalConfirmation
 }
 
 enum DiagnosticRegionFailureReason: String, Codable, Equatable, Sendable {
@@ -129,6 +130,17 @@ enum DiagnosticLocationAuthorization: String, Codable, Equatable, Sendable {
     case restricted
 }
 
+enum DiagnosticArrivalConfirmationState: String, Codable, CaseIterable, Equatable, Sendable {
+    case candidateStarted
+    case waitingForQuality
+    case stationaryWindowStarted
+    case resetForMovement
+    case resetForLocationQuality
+    case cancelled
+    case timedOut
+    case confirmed
+}
+
 enum DiagnosticEvent: Codable, Equatable, Sendable {
     case regionStart(date: Date, role: RegionRole)
     case regionEnter(date: Date, role: RegionRole)
@@ -156,6 +168,10 @@ enum DiagnosticEvent: Codable, Equatable, Sendable {
         date: Date,
         reason: DiagnosticReminderSuppressionReason
     )
+    case arrivalConfirmation(
+        date: Date,
+        state: DiagnosticArrivalConfirmationState
+    )
 
     var kind: DiagnosticEventKind {
         switch self {
@@ -171,6 +187,7 @@ enum DiagnosticEvent: Codable, Equatable, Sendable {
         case .diagnosticTestSchedule: return .diagnosticTestSchedule
         case .backgroundLaunch: return .backgroundLaunch
         case .reminderSuppression: return .reminderSuppression
+        case .arrivalConfirmation: return .arrivalConfirmation
         }
     }
 
@@ -187,7 +204,8 @@ enum DiagnosticEvent: Codable, Equatable, Sendable {
              .notificationSchedule(let date, _, _),
              .diagnosticTestSchedule(let date, _),
              .backgroundLaunch(let date, _),
-             .reminderSuppression(let date, _):
+             .reminderSuppression(let date, _),
+             .arrivalConfirmation(let date, _):
             return date
         }
     }

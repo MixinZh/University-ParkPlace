@@ -10,7 +10,7 @@
 ## Current status
 
 - `main` contains the parking-arrival notification repair, durable reminder flow, enforcement-report safeguards, diagnostics, privacy manifest, and the responsive `GeometryReader`/`ScrollView` layout.
-- SwiftPM verification covers 301 tests in 24 suites. Keep the full suite green after code or project-file changes.
+- SwiftPM verification covers 313 tests in 24 suites. Keep the full suite green after code or project-file changes.
 - Physical iPhone notification delivery is still an acceptance gate, not an automated PASS. Use `docs/testing/reminder-enforcement-checklist.md` and `docs/testing/arrival-notification-device-checklist.md`.
 - The base project intentionally has no Firebase package or `GoogleService-Info.plist`; arrival reminders remain available, while enforcement reporting stays disabled until Firebase is deliberately configured with matching privacy disclosures.
 
@@ -33,6 +33,11 @@ Before declaring a change ready:
 2. Parse all tracked Swift files and lint the PBX project, Info plist, entitlements, privacy manifest, and shared scheme.
 3. With full Xcode configured, run hosted tests plus Debug, Release, analyze, bundle/privacy, and signing checks.
 4. For notification changes, complete the signed-device matrix. An accepted notification request is not proof that a banner or sound was observed.
+
+## User-interaction gates
+
+- If macOS, Xcode, Keychain, or the connected iPhone displays a prompt that only the user can approve—such as a codesign Keychain-password request, Developer Mode, developer-profile trust, device trust, or license acceptance—stop automated retries and polling immediately.
+- Tell the user exactly what to approve and wait for their confirmation before continuing. Do not consume time or tokens repeatedly checking a task that cannot progress until the user completes the prompt.
 
 ## Installing on an iPhone
 

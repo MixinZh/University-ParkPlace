@@ -10,6 +10,49 @@ import Testing
 @Suite("DiagnosticsPolicyTests")
 struct DiagnosticsPolicyTests {
     @Test
+    func arrivalConfirmationEventRoundTripsWithoutLocationOrSiteIdentity() throws {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let event = DiagnosticEvent.arrivalConfirmation(
+            date: now,
+            state: .stationaryWindowStarted
+        )
+        var snapshot = DiagnosticSnapshot()
+
+        let recorded = snapshot.record(event, now: now)
+        #expect(recorded)
+        #expect(snapshot.events[.arrivalConfirmation] == event)
+
+        let encoded = try DiagnosticSnapshotCodec.encode(snapshot, now: now)
+        let decoded = try #require(
+            DiagnosticSnapshotCodec.decode(encoded, now: now)
+        )
+        #expect(decoded.events[.arrivalConfirmation] == event)
+
+        let text = String(decoding: encoded, as: UTF8.self)
+        let forbiddenValues = [
+            "parking.v2.a",
+            "Hutchison Parking Structure",
+            "38.539",
+            "-121.75",
+            "regionID",
+            "speed"
+        ]
+        #expect(forbiddenValues.allSatisfy { !text.contains($0) })
+        #expect(
+            DiagnosticArrivalConfirmationState.allCases.map(\.rawValue) == [
+                "candidateStarted",
+                "waitingForQuality",
+                "stationaryWindowStarted",
+                "resetForMovement",
+                "resetForLocationQuality",
+                "cancelled",
+                "timedOut",
+                "confirmed"
+            ]
+        )
+    }
+
+    @Test
     func recordingSameKindReplacesPreviousEventButRejectsAnOlderCallback() throws {
         var snapshot = DiagnosticSnapshot()
         let first = DiagnosticEvent.regionEnter(

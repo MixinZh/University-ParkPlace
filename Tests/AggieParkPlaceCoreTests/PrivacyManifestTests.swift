@@ -25,17 +25,30 @@ struct PrivacyManifestTests {
         let accessedTypes = try #require(
             manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]]
         )
-        #expect(accessedTypes.count == 1)
-        let defaults = try #require(accessedTypes.first)
-        #expect(
-            Set(defaults.keys)
+        #expect(accessedTypes.count == 2)
+        #expect(accessedTypes.allSatisfy {
+            Set($0.keys)
                 == Set(["NSPrivacyAccessedAPIType", "NSPrivacyAccessedAPITypeReasons"])
+        })
+        let byCategory = Dictionary(
+            uniqueKeysWithValues: accessedTypes.compactMap { entry in
+                (entry["NSPrivacyAccessedAPIType"] as? String).map { ($0, entry) }
+            }
+        )
+        let defaults = try #require(
+            byCategory["NSPrivacyAccessedAPICategoryUserDefaults"]
         )
         #expect(
             defaults["NSPrivacyAccessedAPIType"] as? String
                 == "NSPrivacyAccessedAPICategoryUserDefaults"
         )
         #expect(defaults["NSPrivacyAccessedAPITypeReasons"] as? [String] == ["CA92.1"])
+        let bootTime = try #require(
+            byCategory["NSPrivacyAccessedAPICategorySystemBootTime"]
+        )
+        #expect(
+            bootTime["NSPrivacyAccessedAPITypeReasons"] as? [String] == ["35F9.1"]
+        )
     }
 
     @Test
@@ -159,6 +172,7 @@ struct PrivacyManifestTests {
         let production = try productionSource()
         let compactProduction = production.filter { !$0.isWhitespace }
         #expect(production.contains("UserDefaults"))
+        #expect(production.contains("ProcessInfo.processInfo.systemUptime"))
 
         for forbidden in [
             "UserDefaults(suiteName:",
@@ -203,8 +217,6 @@ struct PrivacyManifestTests {
             "volumeAvailableCapacityForImportantUsageKey",
             "volumeAvailableCapacityForOpportunisticUsageKey",
             "volumeTotalCapacityKey",
-            "ProcessInfo.processInfo.systemUptime",
-            "systemUptime",
             "mach_absolute_time",
             "mach_continuous_time",
             "KERN_BOOTTIME",

@@ -71,6 +71,48 @@ struct ReminderAppIntegrationContractTests {
     }
 
     @Test
+    func geofenceCallbacksRequireTwentySecondArrivalConfirmationBeforeRouting() throws {
+        let app = try source("AggieParkPlaceApp.swift")
+        let didDetermine = try segment(
+            app,
+            from: "didDetermineState state: CLRegionState",
+            to: "func locationManager(_ manager: CLLocationManager, didEnterRegion"
+        )
+        let didEnter = try segment(
+            app,
+            from: "func locationManager(_ manager: CLLocationManager, didEnterRegion",
+            to: "// Detect when the user leaves a parking lot"
+        )
+        let didUpdate = try segment(
+            app,
+            from: "func locationManager(_ manager: CLLocationManager, didUpdateLocations",
+            to: "private func nearestRegionDistance"
+        )
+        let confirmedPreflight = try segment(
+            app,
+            from: "private func preflightConfirmedParkingArrival()",
+            to: "// Make the initializer private"
+        )
+
+        #expect(!didDetermine.contains("preflightParkingRegionEvent"))
+        #expect(!didEnter.contains("preflightParkingRegionEvent"))
+        #expect(didDetermine.contains("beginArrivalConfirmation"))
+        #expect(didEnter.contains("beginArrivalConfirmation"))
+        #expect(didUpdate.contains("ArrivalLocationObservation("))
+        #expect(didUpdate.contains("consumeArrivalObservation"))
+        #expect(app.contains("ProcessInfo.processInfo.systemUptime"))
+        #expect(app.contains("case .confirmed:"))
+        #expect(confirmedPreflight.contains("router.handleRegionEnter"))
+        #expect(app.components(separatedBy: "router.handleRegionEnter").count - 1 == 1)
+        #expect(!app.contains("router.handleRegionInside"))
+        #expect(!app.contains("activatePayFlowIfAlreadyInsideLot"))
+        #expect(app.contains("distanceFilter = kCLDistanceFilterNone"))
+        #expect(app.contains("text: geo.isConfirmingArrival"))
+        #expect(app.contains("Confirming that you parked…"))
+        #expect(app.contains("case .arrivalConfirmation(_, let state):"))
+    }
+
+    @Test
     func defaultsAdapterIsThinAndUsesTheCoreTransactionalStore() throws {
         let store = try source("AggieParkPlace/ReminderChainStore.swift")
         #expect(store.contains("UserDefaultsReminderKeyValuePersistence"))

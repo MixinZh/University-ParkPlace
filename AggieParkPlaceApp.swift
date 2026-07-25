@@ -545,7 +545,11 @@ struct ContentView: View {
                         }
                         .padding(.bottom, 18)
 
-                        StatusBar(text: geo.statusText)
+                        StatusBar(
+                            text: geo.isConfirmingArrival
+                                ? "Confirming that you parked…"
+                                : geo.statusText
+                        )
                             .foregroundColor(Brand.tertiaryText)
                             .padding(.bottom, 26)
 
@@ -586,19 +590,6 @@ struct ContentView: View {
                             .padding(.top, 16)
                         }
 
-                        if geo.notificationDenied {
-                            Button("Enable notifications") { geo.openSettings() }
-                                .font(.footnote.weight(.semibold))
-                                .foregroundColor(Brand.readyGoldText)
-                                .padding(.horizontal, 14).padding(.vertical, 8)
-                                .appGlassCapsule(
-                                    tint: Brand.gold.opacity(0.28),
-                                    interactive: true,
-                                    fallbackFill: Brand.gold.opacity(0.28)
-                                )
-                                .padding(.top, 16)
-                        }
-
                         if !geo.notificationDeliveryWarnings.isEmpty {
                             VStack(spacing: 8) {
                                 ForEach(geo.notificationDeliveryWarnings, id: \.self) { warning in
@@ -606,7 +597,7 @@ struct ContentView: View {
                                         .multilineTextAlignment(.center)
                                 }
                                 Button("Review notification settings") { geo.openSettings() }
-                                    .fontWeight(.semibold)
+                                    .font(.footnote.weight(.semibold))
                             }
                             .font(.footnote)
                             .foregroundColor(Brand.readyGoldText)
@@ -694,7 +685,7 @@ private struct DiagnosticsDisclosureView: View {
                 Button("Send test notification") {
                     diagnostics.sendTestNotification()
                 }
-                .fontWeight(.semibold)
+                .font(.footnote.weight(.semibold))
                 .padding(.top, 4)
             }
             .padding(.top, 10)
@@ -781,6 +772,8 @@ private struct DiagnosticsDisclosureView: View {
             return wasLocationLaunch ? "location wake" : "foreground"
         case .reminderSuppression(_, let reason):
             return reason.rawValue
+        case .arrivalConfirmation(_, let state):
+            return state.rawValue
         }
     }
 }
@@ -861,6 +854,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     @Published private(set) var notificationDeliveryWarnings: [String] = []
     @Published var isSearching: Bool = false
     @Published private(set) var coverageUncoveredLotNames: [String] = []
+    @Published private(set) var isConfirmingArrival = false
     @Published var payFlowActive: Bool = false   // show in-app controls when a chain is active
     @Published var paidToday: Bool = false
 
@@ -879,6 +873,11 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     private var desiredRegionDescriptors: [RegionDescriptor] = []
     private var backgroundRecoveryOnly = false
     private var regionMonitoringFailureCount = 0
+    private var arrivalConfirmationGate = ArrivalConfirmationGate()
+    private var latestArrivalObservation: ArrivalLocationObservation?
+    private var pendingParkingExitValidation = false
+    private var arrivalConfirmationGeneration: UInt64 = 0
+    private var arrivalPreflightInFlight = false
 #if DEBUG
     private var _locationSampleRejectionHook: ((LocationSampleRejection) -> Void)?
 #endif
@@ -912,6 +911,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
     private var requestedAlwaysThisSession = false
     private var precisionStopWorkItem: DispatchWorkItem?
     private var foregroundFixBurstWorkItem: DispatchWorkItem?
+    private var arrivalConfirmationTimeoutWorkItem: DispatchWorkItem?
     private var cachedMaxRegionRadius: CLLocationDistance = 0
     // GeoManager.swift – near your other constants
     private let excludedCoordinates = [
@@ -1042,11 +1042,6 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         }
     }
 
-    private enum ParkingRegionEventKind {
-        case entered
-        case inside
-    }
-
     private func setStatus(_ s: String) {
         onMain { if self.statusText != s { self.statusText = s } }
     }
@@ -1091,15 +1086,201 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         return assessment
     }
 
-    private func preflightParkingRegionEvent(
-        _ kind: ParkingRegionEventKind,
-        regionID: String
+    private var arrivalConfirmationIsActive: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return arrivalConfirmationGate.isActive
+    }
+
+    private func beginArrivalConfirmation() {
+        let work = { [self] in
+            guard !arrivalPreflightInFlight,
+                  !AppReminderServices.shared.router.isPaidToday(),
+                  !AppReminderServices.shared.router.isFlowActiveToday() else { return }
+
+            let transition: ArrivalConfirmationTransition
+            let generation: UInt64
+            stateLock.lock()
+            pendingParkingExitValidation = false
+            transition = arrivalConfirmationGate.begin(
+                at: ProcessInfo.processInfo.systemUptime
+            )
+            if transition == .sessionStarted {
+                arrivalConfirmationGeneration = arrivalConfirmationGeneration == .max
+                    ? 1
+                    : arrivalConfirmationGeneration + 1
+            }
+            generation = arrivalConfirmationGeneration
+            stateLock.unlock()
+
+            guard transition == .sessionStarted else { return }
+            arrivalConfirmationTimeoutWorkItem?.cancel()
+            let timeout = DispatchWorkItem { [weak self] in
+                self?.expireArrivalConfirmation(generation: generation)
+            }
+            arrivalConfirmationTimeoutWorkItem = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: timeout)
+            handleArrivalTransition(transition)
+            startPrecisionMode(duration: 90, reason: "arrival confirmation")
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private func beginArrivalConfirmationIfNearParkingZone(
+        _ observation: ArrivalLocationObservation
     ) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard lifecycleApplicationState == .active,
+              isWithinArrivalZone(observation.coordinate) else { return }
+        beginArrivalConfirmation()
+    }
+
+    private func consumeArrivalObservation(
+        _ observation: ArrivalLocationObservation,
+        now: Date
+    ) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async {
+                self.consumeArrivalObservation(observation, now: now)
+            }
+            return
+        }
+
+        stateLock.lock()
+        latestArrivalObservation = observation
+        let transition = arrivalConfirmationGate.observe(
+            observation,
+            now: now,
+            sites: UCDavisParkingCatalog.sites
+        )
+        stateLock.unlock()
+        handleArrivalTransition(transition)
+    }
+
+    private func handleArrivalTransition(_ transition: ArrivalConfirmationTransition) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let diagnosticState: DiagnosticArrivalConfirmationState?
+        switch transition {
+        case .none:
+            diagnosticState = nil
+        case .sessionStarted:
+            isConfirmingArrival = true
+            diagnosticState = .candidateStarted
+        case .waitingForQuality:
+            diagnosticState = .waitingForQuality
+        case .stationaryWindowStarted:
+            diagnosticState = .stationaryWindowStarted
+        case .stationaryWindowReset(.movement):
+            diagnosticState = .resetForMovement
+        case .stationaryWindowReset:
+            diagnosticState = .resetForLocationQuality
+        case .cancelled:
+            diagnosticState = .cancelled
+            finishArrivalConfirmationSession()
+        case .timedOut:
+            diagnosticState = .timedOut
+            finishArrivalConfirmationSession()
+        case .confirmed:
+            diagnosticState = .confirmed
+            finishArrivalConfirmationSession()
+            preflightConfirmedParkingArrival()
+        }
+
+        if let diagnosticState {
+            OperationalDiagnostics.shared.record(
+                .arrivalConfirmation(date: Date(), state: diagnosticState)
+            )
+        }
+    }
+
+    private func expireArrivalConfirmation(generation: UInt64) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        stateLock.lock()
+        guard generation == arrivalConfirmationGeneration else {
+            stateLock.unlock()
+            return
+        }
+        let transition = arrivalConfirmationGate.expire(
+            at: ProcessInfo.processInfo.systemUptime
+        )
+        stateLock.unlock()
+        handleArrivalTransition(transition)
+    }
+
+    private func cancelArrivalConfirmation() {
+        let work = { [self] in
+            stateLock.lock()
+            pendingParkingExitValidation = false
+            let transition = arrivalConfirmationGate.cancel()
+            stateLock.unlock()
+            handleArrivalTransition(transition)
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private func finishArrivalConfirmationSession() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        arrivalConfirmationTimeoutWorkItem?.cancel()
+        arrivalConfirmationTimeoutWorkItem = nil
+        stateLock.lock()
+        arrivalConfirmationGeneration = arrivalConfirmationGeneration == .max
+            ? 1
+            : arrivalConfirmationGeneration + 1
+        stateLock.unlock()
+        isConfirmingArrival = false
+        stopPrecisionMode(cancelArrivalConfirmation: false)
+    }
+
+    private func isWithinArrivalZone(_ coordinate: GeoPoint) -> Bool {
+        guard coordinate.latitude.isFinite,
+              coordinate.longitude.isFinite,
+              coordinate.isValid else { return false }
+        return UCDavisParkingCatalog.sites.contains { site in
+            ParkingCoveragePlanner.distanceMeters(
+                from: coordinate,
+                to: site.coordinate
+            ) <= 125.000_001
+        }
+    }
+
+    private func resolvePendingParkingExit(
+        with observation: ArrivalLocationObservation,
+        now: Date
+    ) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        stateLock.lock()
+        let isPending = pendingParkingExitValidation
+        stateLock.unlock()
+        guard isPending,
+              observation.coordinate.latitude.isFinite,
+              observation.coordinate.longitude.isFinite,
+              observation.coordinate.isValid,
+              observation.timestamp.timeIntervalSinceReferenceDate.isFinite,
+              now.timeIntervalSinceReferenceDate.isFinite,
+              observation.horizontalAccuracy.isFinite,
+              observation.horizontalAccuracy > 0,
+              observation.horizontalAccuracy <= 35 else { return }
+        let age = now.timeIntervalSince(observation.timestamp)
+        guard age.isFinite, age >= 0, age <= 10 else { return }
+
+        stateLock.lock()
+        pendingParkingExitValidation = false
+        stateLock.unlock()
+        if !isWithinArrivalZone(observation.coordinate) {
+            cancelArrivalConfirmation()
+        }
+    }
+
+    private func preflightConfirmedParkingArrival() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard !arrivalPreflightInFlight else { return }
+        arrivalPreflightInFlight = true
         let observation = notificationObservationGate.begin()
         let observedAt = Date()
         notificationSettingsReader.snapshot { [weak self] snapshot in
             guard let self else { return }
             dispatchPrecondition(condition: .onQueue(.main))
+            self.arrivalPreflightInFlight = false
             let assessment = self.publishNotificationDelivery(
                 snapshot: snapshot,
                 observation: observation,
@@ -1117,12 +1298,9 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
                 return
             }
 
-            switch kind {
-            case .entered:
-                AppReminderServices.shared.router.handleRegionEnter(regionID: regionID)
-            case .inside:
-                AppReminderServices.shared.router.handleRegionInside(regionID: regionID)
-            }
+            AppReminderServices.shared.router.handleRegionEnter(
+                regionID: "confirmed-parking-arrival"
+            )
             self.syncPaidState()
         }
     }
@@ -1202,32 +1380,6 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             notifyOnExit: sentinel.notifyOnExit,
             role: .sentinel
         )
-    }
-
-    private func nearestEnteredLotRegion(
-        to location: CLLocation,
-        in regions: [CLCircularRegion]? = nil
-    ) -> CLCircularRegion? {
-        let candidates = regions ?? lm.monitoredRegions.compactMap { $0 as? CLCircularRegion }
-        return candidates
-            .filter { $0.identifier != Self.campusSentinelID }
-            .compactMap { region -> (region: CLCircularRegion, distance: CLLocationDistance)? in
-                let center = CLLocation(latitude: region.center.latitude, longitude: region.center.longitude)
-                let distance = location.distance(from: center)
-                return distance <= region.radius ? (region, distance) : nil
-            }
-            .min { $0.distance < $1.distance }?
-            .region
-    }
-
-    @discardableResult
-    private func activatePayFlowIfAlreadyInsideLot(
-        at location: CLLocation,
-        regions: [CLCircularRegion]? = nil
-    ) -> Bool {
-        guard let region = nearestEnteredLotRegion(to: location, in: regions) else { return false }
-        preflightParkingRegionEvent(.inside, regionID: region.identifier)
-        return true
     }
 
     private func circularRegion(from descriptor: RegionDescriptor) -> CLCircularRegion {
@@ -1516,17 +1668,19 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
 
     private func startPrecisionMode(duration: TimeInterval = 120, reason: String) {
         let doStart = { [self] in
-            guard !self.precisionModeActive else { return }
-            // allowsBackgroundLocationUpdates requires Always authorization;
-            // setting it with WhenInUse can crash on iOS 14+.
-            guard self.lm.authorizationStatus == .authorizedAlways else { return }
+            let authorization = self.lm.authorizationStatus
+            guard authorization == .authorizedWhenInUse
+                    || authorization == .authorizedAlways else { return }
+            let confirmingArrival = self.arrivalConfirmationIsActive
             self.precisionModeActive = true
 
-            self.lm.allowsBackgroundLocationUpdates = true
+            // Background updates require Always authorization. A foreground
+            // confirmation can still use the same manager with When In Use.
+            self.lm.allowsBackgroundLocationUpdates = authorization == .authorizedAlways
             self.lm.pausesLocationUpdatesAutomatically = false
             self.lm.activityType = .automotiveNavigation
             self.lm.desiredAccuracy = kCLLocationAccuracyBest
-            self.lm.distanceFilter = 10
+            self.lm.distanceFilter = confirmingArrival ? kCLDistanceFilterNone : 10
             self.lm.startUpdatingLocation()
 
             if self.showPrecisionStatusUI {
@@ -1537,8 +1691,11 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
                 #endif
             }
 
-            // Cancel any existing timer before scheduling a new one.
+            // The confirmation gate owns its exact 90-second timeout. Other
+            // precision bursts retain their independent bounded stop timer.
             self.precisionStopWorkItem?.cancel()
+            self.precisionStopWorkItem = nil
+            guard !confirmingArrival else { return }
             let work = DispatchWorkItem { [weak self] in self?.stopPrecisionMode() }
             self.precisionStopWorkItem = work
             DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
@@ -1546,8 +1703,11 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         if Thread.isMainThread { doStart() } else { DispatchQueue.main.async(execute: doStart) }
     }
 
-    private func stopPrecisionMode() {
+    private func stopPrecisionMode(cancelArrivalConfirmation: Bool = true) {
         let doStop = { [self] in
+            if cancelArrivalConfirmation && self.arrivalConfirmationIsActive {
+                self.cancelArrivalConfirmation()
+            }
             let wasActive = self.precisionModeActive
             self.precisionStopWorkItem?.cancel()
             self.precisionStopWorkItem = nil
@@ -1849,12 +2009,22 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             timestamp: newest.timestamp,
             horizontalAccuracy: newest.horizontalAccuracy
         )
+        let arrivalObservation = ArrivalLocationObservation(
+            coordinate: sample.coordinate,
+            timestamp: newest.timestamp,
+            horizontalAccuracy: newest.horizontalAccuracy,
+            speed: newest.speed,
+            speedAccuracy: newest.speedAccuracy,
+            monotonicTime: ProcessInfo.processInfo.systemUptime
+        )
+        resolvePendingParkingExit(with: arrivalObservation, now: now)
         let acceptance = acceptLocationSample(sample, now: now)
         if let rejection = acceptance.rejection {
             recordRejectedLocationForDebug(rejection)
             OperationalDiagnostics.shared.recordLocationRejected(
                 reason: diagnosticRejectionReason(rejection)
             )
+            consumeArrivalObservation(arrivalObservation, now: now)
             return
         }
 
@@ -1881,21 +2051,14 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             )
             refreshLotsAndRegions(context: context)
         }
-        let nowInside = freshCoordinate(at: Date()).map {
-            activatePayFlowIfAlreadyInsideLot(at: location(from: $0))
-        } ?? false
+        beginArrivalConfirmationIfNearParkingZone(arrivalObservation)
+        consumeArrivalObservation(arrivalObservation, now: now)
+
         // If we are near campus and have monitored regions, ramp up temporarily.
         if nearCampus(currentLocation),
            !precisionModeActive,
            nearestRegionDistance(to: currentLocation) < 1000 {          // 1 km is a good threshold
             startPrecisionMode(duration: 90, reason: "near lot")
-        }
-        // If we already turned precision mode on and this fix is confident
-        // enough to confirm we're inside a lot, end precision mode early.
-        if precisionModeActive,
-           sample.horizontalAccuracy < 25,
-           nowInside {
-            stopPrecisionMode()
         }
 
     }
@@ -2002,7 +2165,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         }
 
         if state == .inside {
-            preflightParkingRegionEvent(.inside, regionID: c.identifier)
+            beginArrivalConfirmation()
         }
     }
 
@@ -2015,7 +2178,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             handleSentinelPresence(reason: "entered campus sentinel")
             return
         }
-        preflightParkingRegionEvent(.entered, regionID: c.identifier)
+        beginArrivalConfirmation()
     }
 
     // Detect when the user leaves a parking lot
@@ -2025,6 +2188,14 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
             OperationalDiagnostics.shared.recordRegionExit(role: role)
         }
         if c.identifier == Self.campusSentinelID { return }
+        stateLock.lock()
+        pendingParkingExitValidation = arrivalConfirmationGate.isActive
+        let latestObservation = latestArrivalObservation
+        stateLock.unlock()
+        if let latestObservation {
+            resolvePendingParkingExit(with: latestObservation, now: Date())
+        }
+        manager.requestLocation()
         // Only re-lock if the user hasn't paid AND no follow-up reminders are pending.
         DispatchQueue.main.async {
             if !self.paidToday && !AppReminderServices.shared.router.isFlowActiveToday() {
@@ -2290,14 +2461,7 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         }
         publishCoverageStatus(plan: plan, completeText: completeText)
 
-        // Preserve Task 3 freshness: direct region callbacks remain
-        // authoritative, and this manual containment probe uses a fresh fix.
-        if let containmentCoordinate = freshCoordinate(at: Date()) {
-            let lotRegions = desired.filter { $0.role != .sentinel }.map(circularRegion(from:))
-            activatePayFlowIfAlreadyInsideLot(
-                at: location(from: containmentCoordinate),
-                regions: lotRegions
-            )
-        }
+        // Fresh foreground location callbacks independently start the arrival
+        // confirmation gate when they are within 125 m of a seeded site.
     }
 } // ← close GeoManager
