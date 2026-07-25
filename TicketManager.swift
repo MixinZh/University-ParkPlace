@@ -1,200 +1,352 @@
-//
-//  TicketManager.swift
-//  AggieParkPlace
-//
-//  Created by Antigravity on 11/24/25.
-//
-
-import Foundation
 import CoreLocation
+import Foundation
 import SwiftUI
-import UIKit
 
-#if canImport(FirebaseCore) && canImport(FirebaseFirestore) && canImport(FirebaseFirestoreSwift)
-// NOTE: You must add the following Swift Packages to your project:
-// 1. FirebaseFirestore
-// 2. FirebaseCore
+#if canImport(FirebaseCore) && canImport(FirebaseFirestore)
 import FirebaseCore
 import FirebaseFirestore
-import FirebaseFirestoreSwift
+#endif
 
-struct TicketReport: Identifiable, Codable {
-    @DocumentID var id: String?
-    let location: GeoPoint
-    let timestamp: Date
-    let reporterID: String
-    
-    // Helper to convert to CLLocationCoordinate2D
-    var coordinate: CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
+@MainActor
+protocol TicketManaging: AnyObject {
+    var recentReportCount: Int { get }
+    var enforcementReportingAvailable: Bool { get }
+    var submissionState: EnforcementSubmissionState { get }
+    var canSubmitReport: Bool { get }
+    var listenerIssue: EnforcementListenerIssue? { get }
+
+    func bootstrapIfNeeded()
+    func reportTicket(at coordinate: CLLocationCoordinate2D)
+    func refreshSubmissionAvailability()
+}
+
+@MainActor
+protocol EnforcementListenerCancelling: AnyObject {
+    func cancel()
+}
+
+@MainActor
+protocol EnforcementBackend: EnforcementReportWriting {
+    func startListening(
+        onSnapshot: @escaping (EnforcementSnapshotInput) -> Void,
+        onIssue: @escaping () -> Void
+    ) -> EnforcementListenerCancelling
+}
+
+@MainActor
+enum EnforcementBackendFactory {
+    static func make() -> EnforcementBackend? {
+        #if canImport(FirebaseCore) && canImport(FirebaseFirestore)
+        guard FirebaseApp.app() != nil else { return nil }
+        return FirestoreEnforcementBackend(db: Firestore.firestore())
+        #else
+        return nil
+        #endif
     }
 }
 
-final class TicketManager: ObservableObject {
+@MainActor
+final class GeoManagerEnforcementLocationProvider:
+    EnforcementLocationProviding {
+    private let geoManager: GeoManager
+
+    init(geoManager: GeoManager) {
+        self.geoManager = geoManager
+    }
+
+    func freshCoordinate(at date: Date) -> GeoPoint? {
+        geoManager.freshCoordinate(at: date)
+    }
+}
+
+@MainActor
+final class TicketManager: ObservableObject, TicketManaging {
     static let shared = TicketManager()
-    
-    @Published var recentReports: [TicketReport] = []
-    private var db: Firestore?
-    private var reportListener: ListenerRegistration?
-    private let reportCollection = "ticket_reports"
+
+    @Published private(set) var recentReportCount: Int = 0
+    @Published private(set) var enforcementReportingAvailable: Bool = false
+    @Published private(set) var submissionState: EnforcementSubmissionState = .idle
+    @Published private(set) var canSubmitReport: Bool = false
+    @Published private(set) var listenerIssue: EnforcementListenerIssue?
+
+    private let clock: AppClock
+    private let campusID = "ucdavis"
+    private let campusCenter = GeoPoint(
+        latitude: 38.5390,
+        longitude: -121.7500
+    )
     private let reporterIDKey = "ticketManager.reporterID"
-    
-    // Radius in meters to listen for reports (e.g., 2km around campus)
-    // Using the same campus center as AggieParkPlaceApp
-    private let campusCenter = CLLocationCoordinate2D(latitude: 38.5390, longitude: -121.7500)
-    private let listenRadius: Double = 2000 
-    private let localAlertCooldown: TimeInterval = 120
-    private var primedSnapshot = false
-    private var seenReportKeys: Set<String> = []
-    private var lastLocalAlertAt: Date?
+
+    private var backend: EnforcementBackend?
+    private var configuredBackend: EnforcementBackend?
+    private var locationProvider: EnforcementLocationProviding?
+    private var alertPresenter: EnforcementAlertPresenting?
+    private var listenerToken: EnforcementListenerCancelling?
+    private var listenerGeneration: EnforcementListenerGeneration?
+    private var feedRefreshTimer: Timer?
+    private var submissionCoordinator: EnforcementSubmissionCoordinator?
+    private var listenerCoordinator: EnforcementListenerSessionCoordinator?
+    private var isConfigured = false
+    private var isBootstrapped = false
+
     private lazy var localReporterID: String = {
-        // Prefer the persisted ID so reporter identity stays stable across
-        // launches even if `identifierForVendor` is briefly nil or has reset.
-        if let saved = UserDefaults.standard.string(forKey: reporterIDKey), !saved.isEmpty {
+        if let saved = UserDefaults.standard.string(forKey: reporterIDKey),
+           Self.isValidPrivateIdentifier(saved) {
             return saved
         }
-        let id = UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString
-        UserDefaults.standard.set(id, forKey: reporterIDKey)
-        return id
+        let identifier = UUID().uuidString
+        UserDefaults.standard.set(identifier, forKey: reporterIDKey)
+        return identifier
     }()
-    
-    private init() {}
 
-    deinit {
-        reportListener?.remove()
+    private init(clock: AppClock = SystemClock()) {
+        self.clock = clock
     }
 
-    func bootstrapIfNeeded() {
-        guard reportListener == nil else { return }
-        guard FirebaseApp.app() != nil else {
-            print("Firebase not configured; skipping TicketManager bootstrap.")
-            return
-        }
-        db = Firestore.firestore()
-        listenForReports()
-    }
-    
-    func reportTicket(at location: CLLocationCoordinate2D) {
-        guard let db = db else {
-            print("Cannot report ticket before Firebase is configured.")
-            return
-        }
-        let report = TicketReport(
-            location: GeoPoint(latitude: location.latitude, longitude: location.longitude),
-            timestamp: Date(),
-            reporterID: localReporterID
+    func configure(
+        locationProvider: EnforcementLocationProviding,
+        alertPresenter: EnforcementAlertPresenting
+    ) {
+        configure(
+            locationProvider: locationProvider,
+            alertPresenter: alertPresenter,
+            backend: nil
         )
-        
-        do {
-            _ = try db.collection(reportCollection).addDocument(from: report)
-            print("Ticket reported successfully.")
-        } catch {
-            print("Error reporting ticket: \(error)")
-        }
-    }
-    
-    private func listenForReports() {
-        guard let db = db else { return }
-
-        // Bound the snapshot to the most recent reports. A `whereField`
-        // capturing `Date().addingTimeInterval(-30*60)` would freeze the
-        // cutoff at listener-setup time, so the result set would grow
-        // unbounded as the app runs. Order+limit gives a sliding window;
-        // the client-side `cutoff` below still trims to the last 30 min
-        // for display and notification gating.
-        reportListener = db.collection(reportCollection)
-            .order(by: "timestamp", descending: true)
-            .limit(to: 50)
-            .addSnapshotListener { [weak self] snapshot, error in
-                guard let self = self else { return }
-                guard let documents = snapshot?.documents else {
-                    print("Error fetching reports: \(error?.localizedDescription ?? "Unknown error")")
-                    return
-                }
-                
-                let cutoff = Date().addingTimeInterval(-30 * 60)
-                let center = CLLocation(latitude: self.campusCenter.latitude, longitude: self.campusCenter.longitude)
-                let radius = self.listenRadius
-                let decoded = documents.compactMap { document -> TicketReport? in
-                    try? document.data(as: TicketReport.self)
-                }.filter { report in
-                    guard report.timestamp >= cutoff else { return false }
-                    let reportLoc = CLLocation(latitude: report.location.latitude, longitude: report.location.longitude)
-                    return reportLoc.distance(from: center) <= radius
-                }
-                let newNearbyCount = self.newNearbyReportCount(from: snapshot?.documentChanges ?? [], cutoff: cutoff)
-                self.maybeNotifyForNewNearbyReports(count: newNearbyCount)
-
-                DispatchQueue.main.async {
-                    self.recentReports = decoded
-                }
-            }
     }
 
-    private func reportKey(for report: TicketReport) -> String {
-        if let id = report.id, !id.isEmpty { return id }
-        return "\(report.timestamp.timeIntervalSince1970)-\(report.location.latitude)-\(report.location.longitude)-\(report.reporterID)"
+    func configure(
+        locationProvider: EnforcementLocationProviding,
+        alertPresenter: EnforcementAlertPresenting,
+        backend: EnforcementBackend?
+    ) {
+        guard !isConfigured else { return }
+        isConfigured = true
+        self.locationProvider = locationProvider
+        self.alertPresenter = alertPresenter
+        configuredBackend = backend
     }
-
-    private func isNearbyReport(_ report: TicketReport) -> Bool {
-        let center = CLLocation(latitude: campusCenter.latitude, longitude: campusCenter.longitude)
-        let reportLoc = CLLocation(latitude: report.location.latitude, longitude: report.location.longitude)
-        return reportLoc.distance(from: center) <= listenRadius
-    }
-
-    private func newNearbyReportCount(from changes: [DocumentChange], cutoff: Date) -> Int {
-        if !primedSnapshot {
-            for change in changes where change.type == .added {
-                guard let report = try? change.document.data(as: TicketReport.self) else { continue }
-                seenReportKeys.insert(reportKey(for: report))
-            }
-            primedSnapshot = true
-            return 0
-        }
-
-        var newCount = 0
-        for change in changes where change.type == .added {
-            guard let report = try? change.document.data(as: TicketReport.self) else { continue }
-            let key = reportKey(for: report)
-            if seenReportKeys.contains(key) { continue }
-            seenReportKeys.insert(key)
-
-            guard report.timestamp >= cutoff else { continue }
-            guard report.reporterID != localReporterID else { continue }
-            guard isNearbyReport(report) else { continue }
-            newCount += 1
-        }
-        return newCount
-    }
-
-    private func maybeNotifyForNewNearbyReports(count: Int) {
-        guard count > 0 else { return }
-        let now = Date()
-        if let last = lastLocalAlertAt, now.timeIntervalSince(last) < localAlertCooldown {
-            return
-        }
-        lastLocalAlertAt = now
-        NotificationHandler.notifyEnforcementReport(count: count)
-    }
-}
-#else
-struct TicketReport: Identifiable {
-    let id: String? = nil
-}
-
-final class TicketManager: ObservableObject {
-    static let shared = TicketManager()
-
-    @Published var recentReports: [TicketReport] = []
-
-    private init() {}
 
     func bootstrapIfNeeded() {
-        print("Firebase packages unavailable; enforcement reporting is disabled.")
+        guard isConfigured,
+              !isBootstrapped,
+              let locationProvider,
+              let alertPresenter,
+              let backend = configuredBackend
+                ?? EnforcementBackendFactory.make() else { return }
+
+        self.backend = backend
+        let submissionCoordinator = EnforcementSubmissionCoordinator(
+            writer: backend,
+            clock: clock
+        )
+        self.submissionCoordinator = submissionCoordinator
+        submissionCoordinator.onStateChange = { [weak self] machine in
+            self?.applySubmission(machine)
+        }
+
+        let listenerCoordinator = EnforcementListenerSessionCoordinator(
+            reducer: EnforcementSnapshotReducer(campusCenter: campusCenter),
+            presenter: alertPresenter,
+            clock: clock,
+            locationProvider: locationProvider,
+            localReporterID: localReporterID
+        )
+        self.listenerCoordinator = listenerCoordinator
+        listenerCoordinator.onStateChange = { [weak self] state in
+            self?.recentReportCount = state.recentReportCount
+            self?.listenerIssue = state.listenerIssue
+        }
+
+        enforcementReportingAvailable = true
+        submissionCoordinator.refreshAvailability()
+        isBootstrapped = true
+        replaceListener()
+        startFeedRefreshTimer()
     }
 
     func reportTicket(at _: CLLocationCoordinate2D) {
-        print("Cannot report enforcement without Firebase packages.")
+        guard enforcementReportingAvailable,
+              let submissionCoordinator,
+              let locationProvider else { return }
+        let now = clock.now
+        guard let coordinate = locationProvider.freshCoordinate(at: now) else {
+            return
+        }
+        _ = submissionCoordinator.submit(
+            coordinate: coordinate,
+            reporterID: localReporterID,
+            campusID: campusID
+        )
+    }
+
+    func refreshSubmissionAvailability() {
+        submissionCoordinator?.refreshAvailability()
+        refreshFeed()
+    }
+
+    private func replaceListener() {
+        guard let backend,
+              let listenerCoordinator else { return }
+        listenerToken?.cancel()
+        let generation = listenerCoordinator.beginSession()
+        listenerGeneration = generation
+        listenerToken = backend.startListening(
+            onSnapshot: { [weak self] input in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    _ = self.listenerCoordinator?.consume(
+                        input,
+                        generation: generation
+                    )
+                }
+            },
+            onIssue: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    _ = self.listenerCoordinator?.recordIssue(
+                        generation: generation
+                    )
+                }
+            }
+        )
+    }
+
+    private func startFeedRefreshTimer() {
+        guard feedRefreshTimer == nil else { return }
+        feedRefreshTimer = Timer.scheduledTimer(
+            withTimeInterval: 60,
+            repeats: true
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshSubmissionAvailability()
+            }
+        }
+    }
+
+    private func refreshFeed() {
+        guard let listenerGeneration else { return }
+        _ = listenerCoordinator?.refresh(generation: listenerGeneration)
+    }
+
+    private func applySubmission(_ machine: EnforcementSubmissionMachine) {
+        submissionState = machine.state
+        canSubmitReport = enforcementReportingAvailable
+            && (submissionCoordinator?.canSubmit == true)
+    }
+
+    private static func isValidPrivateIdentifier(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty
+            && trimmed == value
+            && value.utf8.count <= 256
+            && !value.contains("/")
+    }
+}
+
+#if canImport(FirebaseCore) && canImport(FirebaseFirestore)
+private enum FirestoreEnforcementAdapterIssue: Error {
+    case invalidReservation
+    case writeRejected
+}
+
+@MainActor
+private final class FirestoreListenerToken: EnforcementListenerCancelling {
+    private let registration: ListenerRegistration
+
+    init(registration: ListenerRegistration) {
+        self.registration = registration
+    }
+
+    func cancel() {
+        registration.remove()
+    }
+}
+
+@MainActor
+private final class FirestoreEnforcementBackend: EnforcementBackend {
+    private let db: Firestore
+    private let reportCollection = "ticket_reports"
+    private let campusID = "ucdavis"
+    private var reservedReferences: [String: DocumentReference] = [:]
+
+    init(db: Firestore) {
+        self.db = db
+    }
+
+    func reserveDocumentID() -> String {
+        let reference = db.collection(reportCollection).document()
+        reservedReferences[reference.documentID] = reference
+        return reference.documentID
+    }
+
+    func enqueue(
+        _ report: PendingEnforcementReport,
+        documentID: String,
+        completion: @escaping (EnforcementWriteResult) -> Void
+    ) throws {
+        guard let reference = reservedReferences.removeValue(
+            forKey: documentID
+        ) else {
+            throw FirestoreEnforcementAdapterIssue.invalidReservation
+        }
+        let data: [String: Any] = [
+            "location": FirebaseFirestore.GeoPoint(
+                latitude: report.coordinate.latitude,
+                longitude: report.coordinate.longitude
+            ),
+            "timestamp": FieldValue.serverTimestamp(),
+            "reporterID": report.reporterID,
+            "campus": report.campusID
+        ]
+        reference.setData(data) { error in
+            completion(error == nil ? .acknowledged : .rejected)
+        }
+    }
+
+    func startListening(
+        onSnapshot: @escaping (EnforcementSnapshotInput) -> Void,
+        onIssue: @escaping () -> Void
+    ) -> EnforcementListenerCancelling {
+        let registration = db.collection(reportCollection)
+            .whereField("campus", isEqualTo: campusID)
+            .order(by: "timestamp", descending: true)
+            .limit(to: 50)
+            .addSnapshotListener { snapshot, _ in
+                guard let snapshot else {
+                    onIssue()
+                    return
+                }
+                let reports = snapshot.documents.map(Self.record)
+                let addedReports = snapshot.documentChanges
+                    .filter { change in change.type == .added }
+                    .map { change in Self.record(change.document) }
+                onSnapshot(
+                    EnforcementSnapshotInput(
+                        reports: reports,
+                        addedReports: addedReports,
+                        isFromCache: snapshot.metadata.isFromCache
+                    )
+                )
+            }
+        return FirestoreListenerToken(registration: registration)
+    }
+
+    private static func record(
+        _ document: QueryDocumentSnapshot
+    ) -> EnforcementReportRecord {
+        let data = document.data(with: .estimate)
+        let location = data["location"] as? FirebaseFirestore.GeoPoint
+        let timestamp = data["timestamp"] as? FirebaseCore.Timestamp
+        return EnforcementReportRecord(
+            id: document.documentID,
+            coordinate: GeoPoint(
+                latitude: location?.latitude ?? .nan,
+                longitude: location?.longitude ?? .nan
+            ),
+            timestamp: timestamp?.dateValue()
+                ?? Date(timeIntervalSince1970: .nan),
+            reporterID: data["reporterID"] as? String ?? ""
+        )
     }
 }
 #endif

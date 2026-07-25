@@ -1,0 +1,39 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# R history
+.Rhistory
+
+# Xcode — build artifacts
+build/
+DerivedData/
+
+# Xcode — per-user state (workspace + project)
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+
+# Swift Package Manager
+.build/
+Packages/
+Package.pins
+Package.resolved
+.swiftpm/
+
+# Local isolated Codex worktrees
+.worktrees/
+
+# CocoaPods (if added later)
+Pods/
+
+# Carthage (if added later)
+Carthage/Build/
+
+# Firebase config — contains project keys; track locally with `git add -f`
+# only if you've reviewed your Firestore security rules.
+GoogleService-Info.plist
