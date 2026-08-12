@@ -316,6 +316,7 @@ struct RepositoryConfigurationTests {
         #expect(workflow.contains("DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer"))
         #expect(workflow.contains("OS=26.5"))
         #expect(workflow.contains("--disable-automatic-resolution"))
+        #expect(workflow.contains("--no-parallel"))
         #expect(workflow.contains("-disableAutomaticPackageResolution"))
         #expect(workflow.contains("-onlyUsePackageVersionsFromResolvedFile"))
         #expect(workflow.contains("-parallel-testing-enabled NO"))

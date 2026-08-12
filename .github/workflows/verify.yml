@@ -53,6 +53,7 @@ jobs:
         run: >-
           swift test
           --disable-automatic-resolution
+          --no-parallel
           --scratch-path "$RUNNER_TEMP/swiftpm"
 
       - name: Validate Swift and repository configuration
