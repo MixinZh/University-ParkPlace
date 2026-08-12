@@ -92,65 +92,28 @@ struct PrivacyManifestTests {
     }
 
     @Test
-    func emptyCollectedDataDeclarationIsLimitedToTheNoFirebaseBaseTarget() throws {
+    func emptyCollectedDataDeclarationRequiresNoDirectReportingBackend() throws {
         let graph = try ProjectGraph(root: repositoryRoot)
         let manifest = try plist("AggieParkPlace/PrivacyInfo.xcprivacy")
         let collectedData = try #require(
             manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]]
         )
+        let production = try productionSource()
+        let projectValues = projectStrings(in: graph.root)
 
-        let firebaseObjectIDs = Set(graph.objects.compactMap { id, object -> String? in
-            let isa = object["isa"] as? String ?? ""
-            let productName = object["productName"] as? String ?? ""
-            let repositoryURL = object["repositoryURL"] as? String ?? ""
-            let referenceName = object["name"] as? String ?? ""
-            let referencePath = object["path"] as? String ?? ""
-            let isFirebase = (isa == "XCSwiftPackageProductDependency"
-                    && productName.localizedCaseInsensitiveContains("Firebase"))
-                || (isa == "XCRemoteSwiftPackageReference"
-                    && repositoryURL.localizedCaseInsensitiveContains("firebase"))
-                || (isa == "PBXFileReference"
-                    && (referenceName.localizedCaseInsensitiveContains("Firebase")
-                        || referencePath.localizedCaseInsensitiveContains("Firebase")))
-            return isFirebase ? id : nil
-        })
-        let googleServiceReferences = graph.objects.values.filter { object in
-            guard object["isa"] as? String == "PBXFileReference",
-                  let path = object["path"] as? String else { return false }
-            return URL(fileURLWithPath: path).lastPathComponent == "GoogleService-Info.plist"
-        }
-        let firebaseTargetDependencies = graph.objects.values.flatMap { object -> [String] in
-            guard object["isa"] as? String == "PBXNativeTarget" else { return [] }
-            return object["packageProductDependencies"] as? [String] ?? []
-        }.filter(firebaseObjectIDs.contains)
-        let firebaseFrameworkMembers = try graph.objects.values
-            .filter { $0["isa"] as? String == "PBXFrameworksBuildPhase" }
-            .flatMap { $0["files"] as? [String] ?? [] }
-            .filter { buildFileID in
-                let buildFile = try graph.object(id: buildFileID)
-                let referencedID = buildFile["productRef"] as? String
-                    ?? buildFile["fileRef"] as? String
-                return referencedID.map(firebaseObjectIDs.contains) ?? false
-            }
-        let projectMentionsFirebase = projectStrings(in: graph.root).contains {
-            $0.localizedCaseInsensitiveContains("firebase")
-                || $0.localizedCaseInsensitiveContains("GoogleService-Info.plist")
-        }
-        let firebaseArtifacts = try firebaseConfigurationArtifacts()
-        let firebaseDistributionIsWired = !firebaseObjectIDs.isEmpty
-            || !firebaseTargetDependencies.isEmpty
-            || !firebaseFrameworkMembers.isEmpty
-            || !googleServiceReferences.isEmpty
-            || projectMentionsFirebase
-            || !firebaseArtifacts.isEmpty
-        let package = try source("Package.swift")
-
-        #expect(!firebaseDistributionIsWired)
-        #expect(!package.localizedCaseInsensitiveContains("Firebase"))
-        if firebaseDistributionIsWired {
-            #expect(!collectedData.isEmpty, "Firebase distributions must declare report data")
-        } else {
-            #expect(collectedData.isEmpty)
+        #expect(collectedData.isEmpty)
+        #expect(production.contains("static let backend: EnforcementBackend? = nil"))
+        for framework in [
+            "Network.framework",
+            "CFNetwork.framework",
+            "CloudKit.framework"
+        ] {
+            #expect(
+                !projectValues.contains(where: {
+                    $0.localizedCaseInsensitiveContains(framework)
+                }),
+                "A direct reporting transport requires a reviewed privacy declaration: \(framework)"
+            )
         }
 
         let app = try graph.target(named: "AggieParkPlace")
@@ -252,15 +215,13 @@ struct PrivacyManifestTests {
             "new region-triggered arrival detection",
             "not force-quit",
             "does not cancel local notifications that were already scheduled",
-            "process-active listener",
-            "best effort",
-            "trusted server",
-            "APNs",
-            "FCM",
-            "out of scope",
-            "within 2 km",
-            "no older than 30 seconds",
-            "no worse than 100 m",
+            "fails closed",
+            "authenticated",
+            "attested",
+            "server-side validation",
+            "rate limiting",
+            "bounded client state",
+            "trusted backend",
             "location, server timestamp, and pseudonymous app-generated reporter ID",
             "PrivacyInfo.xcprivacy",
             "App Store Connect privacy disclosures"
@@ -270,7 +231,14 @@ struct PrivacyManifestTests {
                 "README missing delivery/privacy contract: \(phrase)"
             )
         }
+        let disclaimers = try source("DISCLAIMERS")
         #expect(!readme.localizedCaseInsensitiveContains("anonymous device reporter ID"))
+        #expect(!disclaimers.localizedCaseInsensitiveContains("anonymous device reporter ID"))
+        #expect(
+            disclaimers.localizedCaseInsensitiveContains(
+                "persistent pseudonymous app-generated reporter ID"
+            )
+        )
         #expect(!readme.contains("FirebaseFirestoreSwift"))
         #expect(!readme.contains("does not trigger false-positive alerts"))
     }
@@ -319,50 +287,4 @@ struct PrivacyManifestTests {
         return []
     }
 
-    private func firebaseConfigurationArtifacts() throws -> [String] {
-        let excludedDirectories = Set([".build", ".git", ".swiftpm", ".superpowers", "DerivedData"])
-        let configurationNames = Set([
-            "Package.swift",
-            "Package.resolved",
-            "Podfile",
-            "Podfile.lock",
-            "Cartfile",
-            "Cartfile.resolved"
-        ])
-        let enumerator = try #require(
-            FileManager.default.enumerator(
-                at: repositoryRoot,
-                includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey],
-                options: []
-            )
-        )
-        var artifacts: [String] = []
-        for case let url as URL in enumerator {
-            let relativePath = String(url.path.dropFirst(repositoryRoot.path.count + 1))
-            let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
-            if values.isDirectory == true, excludedDirectories.contains(url.lastPathComponent) {
-                enumerator.skipDescendants()
-                continue
-            }
-            if url.lastPathComponent == "GoogleService-Info.plist" {
-                artifacts.append(relativePath)
-                continue
-            }
-            if values.isDirectory == true,
-               ["framework", "xcframework"].contains(url.pathExtension.lowercased()),
-               url.lastPathComponent.localizedCaseInsensitiveContains("firebase") {
-                artifacts.append(relativePath)
-                enumerator.skipDescendants()
-                continue
-            }
-            guard values.isRegularFile == true,
-                  configurationNames.contains(url.lastPathComponent) else { continue }
-            let contents = try String(contentsOf: url, encoding: .utf8)
-            if contents.localizedCaseInsensitiveContains("firebase")
-                || contents.localizedCaseInsensitiveContains("GoogleService-Info.plist") {
-                artifacts.append(relativePath)
-            }
-        }
-        return artifacts.sorted()
-    }
 }

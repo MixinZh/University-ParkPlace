@@ -10,18 +10,19 @@
 ## Current status
 
 - `main` contains the parking-arrival notification repair, durable reminder flow, enforcement-report safeguards, diagnostics, privacy manifest, and the responsive `GeometryReader`/`ScrollView` layout.
-- SwiftPM verification covers 313 tests in 24 suites. Keep the full suite green after code or project-file changes.
+- SwiftPM verification covers 320 tests in 24 suites. Keep the full suite green after code or project-file changes.
 - Physical iPhone notification delivery is still an acceptance gate, not an automated PASS. Use `docs/testing/reminder-enforcement-checklist.md` and `docs/testing/arrival-notification-device-checklist.md`.
-- The base project intentionally has no Firebase package or `GoogleService-Info.plist`; arrival reminders remain available, while enforcement reporting stays disabled until Firebase is deliberately configured with matching privacy disclosures.
+- The project intentionally ships no production enforcement backend. `ProductionEnforcementConfiguration.backend` is explicitly `nil`; adding a client SDK or configuration file must not activate reporting. Any future backend requires a separate threat model, authenticated and attested requests, server-side authorization, validation, rate limiting, bounded reads/state, versioned access-policy tests, and matching privacy disclosures.
 
 ## Files that belong to the maintained project
 
 - `AggieParkPlace.xcodeproj` — Xcode project to open.
-- `AggieParkPlaceApp.swift` and `TicketManager.swift` — app composition/UI and optional enforcement adapter.
+- `AggieParkPlaceApp.swift` and `TicketManager.swift` — app composition/UI and the fail-closed enforcement boundary.
 - `AggieParkPlace/` — Info, assets, entitlements, privacy manifest, diagnostics, notification, and reminder adapters.
 - `Sources/AggieParkPlaceCore/` — testable parking, location, reminder, and enforcement core.
 - `Tests/AggieParkPlaceCoreTests/` and `Package.swift` — automated verification harness.
 - `docs/`, `README.md`, `LICENSE`, and `DISCLAIMERS` — design, verification, setup, and legal records.
+- `docs/security/2026-08-12-security-audit.md` and `SECURITY.md` — current security evidence, trust boundaries, and private reporting guidance.
 
 Do not commit `.claude/`, `.DS_Store`, `.Rhistory`, Xcode `xcuserdata`, build output, or local worktree contents.
 

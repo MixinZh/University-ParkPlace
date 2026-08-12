@@ -22,7 +22,6 @@ xcuserdata/
 .build/
 Packages/
 Package.pins
-Package.resolved
 .swiftpm/
 
 # Local isolated Codex worktrees
@@ -34,6 +33,15 @@ Pods/
 # Carthage (if added later)
 Carthage/Build/
 
-# Firebase config — contains project keys; track locally with `git add -f`
-# only if you've reviewed your Firestore security rules.
+# Local agent and secret-bearing configuration
+.claude/
+.env
+.env.*
+!.env.example
+Secrets.xcconfig
+AuthKey_*.p8
+*.p12
+*.mobileprovision
+
+# Backend configuration is not part of the fail-closed base target.
 GoogleService-Info.plist

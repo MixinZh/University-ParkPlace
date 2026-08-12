@@ -2,6 +2,13 @@
 
 Verified on 2026-07-12 in the isolated `codex/parking-notification-reliability` worktree.
 
+> Historical evidence only. The current production target ships no enforcement
+> backend and must fail closed even if a client SDK or configuration file is
+> added. The current signed base app must omit both Time Sensitive Notifications
+> and push entitlements. The superseded expectations below are retained only to
+> identify what was tested on the dated commit; they are not current release
+> instructions.
+
 ## Scope and status rules
 
 - Base commit: `900dae7bb44a59c9ab99a2bd34904e542295666e`
@@ -99,7 +106,7 @@ These are deterministic core/contract results. They do not substitute for observ
 | Generated privacy report/archive validation | BLOCKED | full Xcode/archive tooling is unavailable |
 | Built Info retains only the location background mode | BLOCKED | no app bundle was produced |
 | Strict codesign verification | BLOCKED | no signed app was produced |
-| Signed Time Sensitive entitlement is true | BLOCKED | source/project wiring passes, but unsigned/static evidence is insufficient |
+| Current base signed app omits Time Sensitive entitlement | BLOCKED | this historical run predates capability removal; current source expectation is no Time Sensitive or push entitlement |
 | Signed app has no `aps-environment` | BLOCKED | source entitlement is clean, but no signed app was produced |
 
 ## Disposable combined-UI verification
@@ -189,7 +196,7 @@ Common missing context: no repaired signed build was installed in this run; iPho
 | Permission denied or no visible destination | NOT RUN | `c6a5148` | Not recorded | Intentionally denied / record / record | Record actual | Foreground | Settings repair offered; reminder opportunity not consumed | No repaired-build device observation |
 | Location authorization downgrade then recovery | NOT RUN | `c6a5148` | Not recorded | Change Always to denied/restricted then restore | Record actual | Foreground/background | Services stop safely, then reconcile after recovery | No repaired-build device observation |
 | Test-notification tap neutrality/privacy | NOT RUN | `c6a5148` | Not recorded | Notifications allowed / record / n-a | Record actual | Tap test banner | No payment handoff or reminder mutation; no sensitive metadata | No repaired-build device observation |
-| Signed entitlement and bundle inspection | BLOCKED | `c6a5148` | Not recorded | n-a | n-a | Signed build | Strict codesign; Time Sensitive true; no push entitlement; one root privacy manifest | No signed bundle available |
+| Signed entitlement and bundle inspection | BLOCKED | `c6a5148` | Not recorded | n-a | n-a | Signed build | Current gate: strict codesign; no Time Sensitive or push entitlement; one root privacy manifest | No signed bundle available |
 
 ## Final on-device acceptance rule
 

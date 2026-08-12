@@ -2067,7 +2067,7 @@ State explicitly:
 - enforcement alerts are foreground/process-active best effort because the listener is client-only;
 - suspended/terminated enforcement delivery requires a backend using APNs/FCM;
 - “nearby” enforcement means within 2 km of a fresh user location;
-- a Firebase-enabled distributed build must update App Store privacy disclosures for report location, timestamp, and anonymous reporter ID.
+- a Firebase-enabled distributed build must update App Store privacy disclosures for report location, timestamp, and a persistent pseudonymous app-generated reporter ID.
 
 - [ ] **Step 6: Run GREEN tests and lint**
 

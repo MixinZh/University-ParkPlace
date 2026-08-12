@@ -49,12 +49,12 @@ final class NotificationResponseHandler: NSObject,
         let paid = UNNotificationAction(
             identifier: "PAY_MARK_PAID",
             title: "Paid",
-            options: []
+            options: [.authenticationRequired]
         )
         let later = UNNotificationAction(
             identifier: "PAY_REMIND_LATER",
             title: "Remind me later",
-            options: []
+            options: [.authenticationRequired]
         )
         center.setNotificationCategories([
             UNNotificationCategory(
