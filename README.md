@@ -3,13 +3,13 @@ Please read the disclaimer and licensing information before use.
 License: Non-Commercial (UPP-NC-1.0). 
 Commercial use requires a separate license – contact: <mixinzh@outlook.com>.
 
-This is a Swift-based iOS app that sends arrival alerts using geofencing, so students do not forget to pay for parking. The core parking reminder flow runs on device. Optional enforcement reporting uses Firebase Firestore only when Firebase packages and `GoogleService-Info.plist` are added; otherwise that feature is disabled. No analytics are included.
+This is a Swift-based iOS app that sends arrival alerts using geofencing, so students do not forget to pay for parking. The core parking reminder flow runs on device. Shared enforcement reporting fails closed: no production network backend ships, and adding a client SDK or configuration file does not enable it. No analytics are included.
 Compared to Shortcuts on iPhone and other reminder apps, deterministic campus coverage and location validation reduce false positives, and the app updates monitored regions without requiring users to select a lot manually.
 It ships with UC Davis as the example campus. You can adjust it to make it suitable for any other campus by changing a few constants. 
 
-Latest update: highway false-positive prevention with 20-second stationary-arrival confirmation, deterministic seeded-lot coverage, prompt-free background geofence recovery, notification-delivery diagnostics, and optional Firebase-backed enforcement reporting.
+Latest update: highway false-positive prevention with 20-second stationary-arrival confirmation, deterministic seeded-lot coverage, prompt-free background geofence recovery, notification-delivery diagnostics, and hardened external-action and backend boundaries.
 
-See [CHANGELOG.md](CHANGELOG.md) for the versioned release history and remaining validation boundaries.
+See [CHANGELOG.md](CHANGELOG.md) for the versioned release history and remaining validation boundaries. The current review evidence is in [docs/security/2026-08-12-security-audit.md](docs/security/2026-08-12-security-audit.md). Report suspected vulnerabilities privately using [SECURITY.md](SECURITY.md).
 
 ## Goal & Flow
 The goal of this app is to remind users to pay when they arrive in a campus lot, then request follow-up reminders if they ignore the first one. The current region budget is deterministic: 1 campus sentinel, 16 persistent seeded-lot anchors, and up to 3 dynamic search results (20 regions total). The 16 anchors cover all 42 seeded UC Davis parking entries in the built-in catalog.
@@ -19,7 +19,7 @@ The 250 m monitored lot regions are background wake hints, not proof that the us
 When those validated arrival conditions are met, the app asks iOS to deliver the first alert and pre-schedules the second reminder for 30 minutes later so it survives process death. Paid cancels that pending reminder. Remind me later on the first alert keeps it scheduled; tapping Remind me later on the second notification schedules a final reminder 30 minutes after that action. Merely ignoring the second notification does not create a final reminder. There is only one chain per day, assuming that all users use a day pass that allows parking in all lots.
 
 The parking reminder flow is local. If users tap the alert, the app hands users off to the AIMS Mobile Pay website; if users' campus uses another provider, change accordingly.
-Optional enforcement reporting lets users report nearby parking enforcement. Firebase reporting sends location, server timestamp, and pseudonymous app-generated reporter ID. “Nearby” means within 2 km using a user-location fix no older than 30 seconds and no worse than 100 m horizontal accuracy. Enforcement alerts use a client-only, process-active listener and are best effort while the app process is active. Reliable delivery while the app is suspended or terminated requires a trusted server that sends APNs or FCM pushes; that backend is out of scope.
+Shared enforcement reporting is intentionally unavailable in the production app. `TicketManager` retains the local policy interface, but it fails closed without a trusted backend and never sends or listens for reports in the checked-in target. A future implementation must use authenticated and attested requests, server-side validation, server-enforced rate limiting and retention, read minimization, and bounded client state. If a future design processes location, server timestamp, and pseudonymous app-generated reporter ID, treat the persistent identifier as linkable data and update `PrivacyInfo.xcprivacy` plus the App Store Connect privacy disclosures before distribution.
 
 ## Files and main pieces
 - AppCoordinator: wires up the shared GeoManager instance.  
@@ -33,8 +33,8 @@ Optional enforcement reporting lets users report nearby parking enforcement. Fir
 - GeofenceEventRouter: decides when an alert chain can start, schedules follow-ups, enforces a daily cap and a small global throttle.  
 - NotificationHandler: registers categories, posts notifications, responds to button taps and banner taps.
 
-**Optional enforcement reporting:**
-- TicketManager: sends and listens for recent enforcement reports through Firestore when Firebase is configured. It filters reports by age and distance, ignores the current user's own reports for alerts, and throttles local warning notifications while the process-active listener is running.
+**Enforcement reporting boundary:**
+- TicketManager: keeps enforcement controls unavailable unless an explicitly reviewed backend is injected. Production composition passes an explicit `nil` backend, and the repository ships no direct client-to-datastore adapter.
 
 ## Constants you will change for another campus
 - campusCenter: latitude and longitude of your campus center.  
@@ -57,11 +57,11 @@ When users enter the sentinel, the app refreshes lots and briefly turns on preci
 
 ## The alert chain
 We use GeofenceEventRouter as a gatekeeper, so it stores minimal state in UserDefaults.  
-After T0 and its 30-minute second reminder are accepted by iOS, we provide two options: Paid ends the chain and cancels the pending reminder, while Remind me later keeps that durable reminder scheduled. If the second reminder is delivered and the user snoozes again, the app schedules the final reminder for 30 minutes after that action. Merely dismissing or ignoring the second reminder does not schedule a final one. Any “Paid” action ends the flow and cancels pending follow-ups. Tapping the banner opens AIMS Mobile Pay but keeps follow-up reminders scheduled because the user may not have paid yet.
+After T0 and its 30-minute second reminder are accepted by iOS, we provide two options: Paid ends the chain and cancels the pending reminder, while Remind me later keeps that durable reminder scheduled. Because both actions change durable reminder state, iOS requires device authentication before accepting them from the Lock Screen. If the second reminder is delivered and the user snoozes again, the app schedules the final reminder for 30 minutes after that action. Merely dismissing or ignoring the second reminder does not schedule a final one. Any “Paid” action ends the flow and cancels pending follow-ups. Tapping the banner opens AIMS Mobile Pay but keeps follow-up reminders scheduled because the user may not have paid yet.
 In the app, `payFlowActive` flips the payment controls panel from “Locked” to “Ready.” Users can also mark “I paid” in the app, which ends the chain.  
 There is one chain per day. If users leave and re-enter multiple lots, it will not spam users.
 
-The app opens the AIMS Mobile Pay website in the browser as I couldn’t find the universal link for opening the AMP app; replace this if users' campus uses another provider.
+The app opens the pinned HTTPS AIMS Mobile Pay website in the browser. It deliberately avoids the unverified custom URL scheme because another installed app could claim that scheme and impersonate the payment destination. Replace the pinned HTTPS origin if users' campus uses another provider.
 
 ## Permissions, background, notifications, and diagnostics
 On first launch, the app asks for When In Use location. From the foreground it can request Always Location so region events can wake the app in the background. Reliable new region-triggered arrival detection requires Always Location, Precise Location, notifications, Background App Refresh, and that the app was not force-quit. If permission is denied or no visible notification destination is enabled, the UI links to Settings and does not consume the reminder opportunity.
@@ -90,13 +90,13 @@ Choose something modern (iOS 15 or later is typical). The code uses SwiftUI and 
 - `NSLocationWhenInUseUsageDescription`  
 - `NSLocationAlwaysAndWhenInUseUsageDescription`
 
-**Optional Firebase enforcement reporting:**
-- Add the current Firebase Apple SDK products `FirebaseCore` and `FirebaseFirestore`.
-- Add `GoogleService-Info.plist` to the app target.
-- Configure Firestore rules for the `ticket_reports` collection before shipping a shared build.
-- Before distributing a Firebase-enabled build, update `PrivacyInfo.xcprivacy` and the App Store Connect privacy disclosures for report location, server timestamp, and the persistent pseudonymous app-generated reporter ID.
+**Future enforcement backend security gate:**
+- Do not connect the app directly to a shared client-readable datastore or rely on in-memory throttles as an abuse control.
+- Require authenticated users, attested app or device requests, least-privilege authorization, server-authoritative timestamps, schema and campus checks, fresh-location and proximity checks, server-side validation and rate limiting, bounded queries and client state, retention limits, and emulator-backed access-policy tests.
+- Threat-model the backend, version its access policy with the app, minimize report reads, and independently test abuse, replay, relaunch, enumeration, and denial-of-service paths.
+- Before processing location, server timestamp, or a persistent pseudonymous app-generated reporter ID, update `PrivacyInfo.xcprivacy`, the App Store Connect privacy disclosures, retention documentation, and user-facing consent.
 
-The checked-in `PrivacyInfo.xcprivacy` keeps an empty collected-data declaration for the no-Firebase base target. It declares UserDefaults for app state and Apple's `35F9.1` system-boot-time reason because the arrival gate uses `systemUptime` only to measure elapsed time inside the app; the raw boot time is not persisted or sent off-device. If Firebase is not present or `GoogleService-Info.plist` is missing, the app still builds and the parking reminder flow still works. Enforcement reporting is skipped.
+The checked-in `PrivacyInfo.xcprivacy` keeps an empty collected-data declaration because the target has no production reporting backend. It declares UserDefaults for app state and Apple's `35F9.1` system-boot-time reason because the arrival gate uses `systemUptime` only to measure elapsed time inside the app; the raw boot time is not persisted or sent off-device. Adding a network SDK or configuration file does not activate enforcement reporting; production composition still passes an explicit `nil` backend, while the local parking reminder flow continues to work.
 
 ## Exclusions and false positives
 Arrival zones are point-centered circles around the 42 seeded catalog points, not surveyed parking-lot polygons. The 125 m confirmation radius plus low-motion checks greatly reduces pass-by notifications, but it cannot mathematically distinguish every adjacent road, traffic queue, or non-parking stop. The physical-device highway and real-lot matrix in `docs/testing/arrival-notification-device-checklist.md` remains the acceptance gate.

@@ -8,22 +8,26 @@ The catalog uses point-centered circles rather than surveyed parking polygons. A
 
 ### Current automated and Xcode verification
 
-Reverified on 2026-07-25 from the `codex/release-v1.0.0` release branch after the stationary-confirmation implementation:
+Reverified on 2026-08-12 from `codex/security-hardening-2026-08-12` after the security remediation:
 
 | Check | Status | Evidence |
 |---|---|---|
-| Fresh complete SwiftPM suite | PASS | 313 tests in 24 suites, zero failures |
-| App-hosted tests | PASS | iPhone 17 Pro simulator on iOS 26.5; 307 tests in 24 suites, zero failures |
-| Debug simulator compilation | PASS | Built during hosted tests and the analyze action with signing disabled |
+| Fresh complete SwiftPM suite | PASS | 320 tests in 24 suites, zero failures |
+| App-hosted tests | PASS | iPhone 17 Pro simulator on iOS 26.5; 315 named tests / 342 parameterized executions, zero failures |
+| Debug simulator compilation | PASS | Fresh generic-simulator build and hosted-test build succeeded |
 | Release generic-device compilation | PASS | `Release-iphoneos` build succeeded with signing disabled |
 | Xcode analyze | PASS | Debug generic iOS Simulator analyze succeeded |
 | Static repository validation | PASS | All 45 tracked Swift files parsed; PBX project, Info plist, entitlement, privacy manifest, and shared scheme linted; `git diff --check` passed |
-| Built bundle/privacy | PASS | `UIBackgroundModes = [location]`; bundled privacy manifest exactly matches source and declares UserDefaults `CA92.1` plus system boot time `35F9.1`; no Firebase configuration or embedded profile |
+| Built bundle/privacy/signing | PASS | Strict ad-hoc simulator codesign; empty entitlements; `UIBackgroundModes = [location]`; exactly one root privacy manifest declaring UserDefaults `CA92.1` plus system boot time `35F9.1`; no backend configuration |
 | Physical notification behavior | BLOCKED | Requires the signed-iPhone highway and real-lot matrix below |
 
 ## Historical 2026-07-11 reliability evidence
 
 The historical snapshot below was verified at implementation commit `57b785c388ca27eda8379b48e5cc70603901a7f9`. Its old test counts and Xcode availability describe that run, not the 2026-07-13 stationary-confirmation repair.
+
+> The Time Sensitive capability expectations in this historical snapshot are
+> superseded. The current checked-in target must omit both the Time Sensitive
+> and push entitlements.
 
 ### Evidence boundary
 
@@ -58,7 +62,7 @@ The Swift package linker emits a known environment warning because the Command L
 | Release device compilation | BLOCKED | Successful generic iOS build with signing disabled |
 | Analyze | BLOCKED | Successful Xcode analyze action |
 | Firebase-free conditional build | BLOCKED | Full Xcode build without Firebase products |
-| Signed entitlement | BLOCKED | `codesign --verify --deep --strict` and `codesign -d --entitlements :-` showing Time Sensitive true and no `aps-environment` |
+| Historical signed entitlement (superseded) | BLOCKED | At that commit only, evidence expected Time Sensitive true and no `aps-environment`; current builds must show both capabilities absent |
 | Built Info.plist | BLOCKED | App bundle retains `UIBackgroundModes = [location]` |
 
 ## Physical iPhone matrix

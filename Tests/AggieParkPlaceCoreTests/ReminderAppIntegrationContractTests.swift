@@ -47,6 +47,24 @@ struct ReminderAppIntegrationContractTests {
     }
 
     @Test
+    func lockScreenStateMutationsRequireDeviceAuthentication() throws {
+        let responses = try source("AggieParkPlace/NotificationHandler.swift")
+        let paidAction = try segment(
+            responses,
+            from: "let paid = UNNotificationAction(",
+            to: "let later = UNNotificationAction("
+        )
+        let snoozeAction = try segment(
+            responses,
+            from: "let later = UNNotificationAction(",
+            to: "center.setNotificationCategories"
+        )
+
+        #expect(paidAction.contains("options: [.authenticationRequired]"))
+        #expect(snoozeAction.contains("options: [.authenticationRequired]"))
+    }
+
+    @Test
     func lifecycleRoutesCleanupBeforeBackgroundLocationRecovery() throws {
         let app = try source("AggieParkPlaceApp.swift")
         let background = try #require(

@@ -12,15 +12,15 @@ DISCLAIMERS
 - Parking rules differ by campus and change over time. You must verify and follow your campus rules/signage.
 - Do not interact with the app while driving.
 - No analytics are included. The core parking reminder flow stays on device.
-- Optional enforcement reporting uses Firebase Firestore if configured. Reports may include a location, timestamp, and anonymous device reporter ID.
-- Do not enable shared enforcement reporting unless your Firestore rules, privacy disclosures, and data retention choices are appropriate for your users.
+- Shared enforcement reporting is disabled in the production target; no network backend ships.
+- A future backend may process location, timestamp, and a persistent pseudonymous app-generated reporter ID. Do not enable it without authenticated and attested requests, server-side validation and abuse controls, least-privilege access, appropriate retention, and matching privacy disclosures.
 - Do not log or commit private coordinates or PII. Keep any exclusion lists in a local, untracked file.
 - Third-party names are for identification only; you are subject to their terms when you use their apps/sites.
 - “UC Davis,” “AIMS Mobile Pay,” and “Apple” belong to their owners; not affiliated with or endorsed by them.
 - If you ship a build (TestFlight/App Store), you are responsible for meeting Apple’s policies and local laws.
-- Community support only. No SLA. Open an issue for bugs or security concerns.
+- Community support only. No SLA. Open a public issue for non-security bugs.
 - Tested on a limited set of devices; behavior may vary by iOS version and hardware.
 - Accessibility is a work in progress; contributions welcome.
-- For security issues, email or open a private issue; avoid posting exploits publicly.
+- For security issues, follow SECURITY.md and email the maintainer; avoid posting exploits publicly.
 - See LICENSE for terms. By contributing, you agree your contributions are licensed under the project’s license.
 */

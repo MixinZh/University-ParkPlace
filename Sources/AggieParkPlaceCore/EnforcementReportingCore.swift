@@ -500,6 +500,7 @@ struct EnforcementSnapshotReducer:
     private static let productionRadiusMeters = 2_000.0
     static let productionReportMaxAge: TimeInterval = 30 * 60
     private static let productionAlertCooldown: TimeInterval = 120
+    static let maximumSeenKeyCount = 4_096
 
     private let campusCenter: GeoPoint
     private let campusRadiusMeters: Double
@@ -573,8 +574,12 @@ struct EnforcementSnapshotReducer:
             addedReports: input.addedReports
         )
 
-        for id in canonical.observedIDs {
-            seenKeys[id] = now
+        for id in canonical.observedIDs.sorted() {
+            if seenKeys[id] != nil {
+                seenKeys[id] = now
+            } else if seenKeys.count < Self.maximumSeenKeyCount {
+                seenKeys[id] = now
+            }
         }
 
         let visibleReports: [EnforcementReportRecord]
@@ -635,7 +640,8 @@ struct EnforcementSnapshotReducer:
         }
 
         let nearbyCount = canonical.addedIDs.reduce(into: 0) { count, id in
-            guard !previouslySeen.contains(id),
+            guard seenKeys[id] != nil,
+                  !previouslySeen.contains(id),
                   canonical.reportIDs.contains(id),
                   !canonical.conflictedIDs.contains(id),
                   let report = canonical.recordsByID[id],
@@ -740,7 +746,7 @@ struct EnforcementSnapshotReducer:
             _ report: EnforcementReportRecord,
             ids: inout Set<String>
         ) {
-            guard !report.id.isEmpty else { return }
+            guard isValidDocumentID(report.id) else { return }
             ids.insert(report.id)
             guard let existing = recordsByID[report.id] else {
                 recordsByID[report.id] = report

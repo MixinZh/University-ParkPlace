@@ -2,6 +2,19 @@
 
 This file records user-visible and operationally significant changes to University-ParkPlace.
 
+## Unreleased
+
+### Security
+
+- Route payment handoff only to the pinned HTTPS AIMS Mobile Pay origin instead of first opening an unauthenticated custom URL scheme that another installed app could claim.
+- Add a regression contract that prevents reintroducing the hijackable custom-scheme path.
+- Require device authentication before Lock Screen actions can mark parking paid or change the durable reminder schedule.
+- Remove the dormant direct client-to-Firestore adapter and implicit SDK/config activation path. Production enforcement reporting now fails closed until a separately reviewed authenticated, attested, server-validated backend is explicitly integrated.
+- Track dependency lockfiles when dependencies are introduced and ignore common local signing, environment, and agent-configuration artifacts.
+- Add read-only, commit-pinned GitHub verification and monthly dependency-update checks.
+- Add a private, data-minimizing vulnerability-reporting policy.
+- Correct privacy and verification documentation so persistent pseudonymous identifiers are not described as anonymous and obsolete entitlement expectations cannot be reused as current release guidance.
+
 ## [1.0.0] - 2026-07-25
 
 ### Highlights
@@ -43,4 +56,4 @@ This file records user-visible and operationally significant changes to Universi
 - Physical-iPhone highway, adjacent-road, traffic-stop, moving-in-lot, stationary-in-lot, locked-background, and visible banner/sound scenarios remain acceptance gates. An accepted local-notification request is not proof that a banner or sound was observed.
 - The 125 m confirmation zones are point-centered approximations, not surveyed parking-lot polygons. A sufficiently long stop on an adjacent road can remain a residual false-positive risk.
 
-[1.0.0]: https://github.com/MixinZh/University-ParkPlace/releases/tag/v1.0.0
+[1.0.0]: https://github.com/MixinZh/University-ParkPlace/commit/c9b5d7de2e44f977a87537fd5dd11d468c1c540b

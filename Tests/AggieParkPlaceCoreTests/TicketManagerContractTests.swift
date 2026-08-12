@@ -1,5 +1,8 @@
 import Foundation
 import Testing
+#if !SWIFT_PACKAGE
+@testable import AggieParkPlace
+#endif
 
 @Suite("TicketManagerContractTests", .serialized)
 struct TicketManagerContractTests {
@@ -34,27 +37,22 @@ struct TicketManagerContractTests {
     }
 
     @Test
-    func firestoreAdapterReservesThenSetsServerTimestampedDocument() throws {
-        let source = try text("TicketManager.swift")
-        for token in [
-            "#if canImport(FirebaseCore) && canImport(FirebaseFirestore)",
-            "let reference = db.collection(reportCollection).document()",
-            "reference.setData(",
-            "\"timestamp\": FieldValue.serverTimestamp()",
-            "FirebaseFirestore.GeoPoint(",
-            "as? FirebaseCore.Timestamp",
-            "coordinate: GeoPoint(",
-            "document.documentID",
-            "snapshot.metadata.isFromCache",
-            "change.type == .added"
-        ] {
-            #expect(source.contains(token), "Missing \(token)")
-        }
-        #expect(!source.contains(".addDocument("))
-        #expect(!source.contains("FirebaseFirestore.Timestamp"))
-        #expect(!source.contains("\"timestamp\": report.timestamp"))
-        #expect(!source.contains("FirebaseFirestoreSwift"))
+    func productionEnforcementStaysFailClosedWithoutAnyDirectClientBackend() throws {
+        let manager = try text("TicketManager.swift")
+        let app = try text("AggieParkPlaceApp.swift")
+
+        #expect(!manager.contains("EnforcementBackendFactory"))
+        #expect(manager.contains("static let backend: EnforcementBackend? = nil"))
+        #expect(manager.contains("let backend = configuredBackend else { return }"))
+        #expect(app.contains("backend: ProductionEnforcementConfiguration.backend"))
     }
+
+    #if !SWIFT_PACKAGE
+    @Test @MainActor
+    func productionEnforcementBackendIsBehaviorallyDisabled() {
+        #expect(ProductionEnforcementConfiguration.backend == nil)
+    }
+    #endif
 
     @Test
     func managerNeverLogsOrPublishesSensitiveBackendValues() throws {

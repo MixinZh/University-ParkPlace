@@ -18,9 +18,6 @@ import CoreLocation
 import MapKit
 import UserNotifications
 import Foundation
-#if canImport(FirebaseCore)
-import FirebaseCore
-#endif
 
 // Search box focused on campus core. Region radii/caps live in the deterministic
 // shared policy used by both the app adapter and its tests.
@@ -795,13 +792,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         reminderServices.configure()
         reminderServices.handleLifecycleEntry(.applicationLaunch)
 
-        // Configure Firebase once, then start Firestore-dependent services.
-        configureOptionalFirebase()
         TicketManager.shared.configure(
             locationProvider: GeoManagerEnforcementLocationProvider(
                 geoManager: geoManager
             ),
-            alertPresenter: reminderServices.scheduler
+            alertPresenter: reminderServices.scheduler,
+            backend: ProductionEnforcementConfiguration.backend
         )
         TicketManager.shared.bootstrapIfNeeded()
 
@@ -826,16 +822,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         TicketManager.shared.refreshSubmissionAvailability()
     }
 
-    private func configureOptionalFirebase() {
-        #if canImport(FirebaseCore)
-        guard FirebaseApp.app() == nil else { return }
-        guard Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else {
-            print("GoogleService-Info.plist not found; skipping Firebase services.")
-            return
-        }
-        FirebaseApp.configure()
-        #endif
-    }
 }
 
 // MARK: - Location / Geofencing (permission-safe)
@@ -1646,23 +1632,14 @@ final class GeoManager: NSObject, ObservableObject, CLLocationManagerDelegate, L
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
-    // Open AMP app (fallback to web)
+    // Use the authenticated web origin directly. A third-party app can claim an
+    // unverified custom URL scheme and impersonate the payment destination.
     func openAmp() {
         onMain {
-            let openWeb = {
-                if let web = URL(string: "https://aimsmobilepay.com") {
-                    UIApplication.shared.open(web)
-                }
-            }
-            guard let appURL = URL(string: "aimsmobilepay://") else {
-                openWeb()
-                return
-            }
-            UIApplication.shared.open(appURL, options: [:]) { opened in
-                if !opened {
-                    DispatchQueue.main.async(execute: openWeb)
-                }
-            }
+            guard let web = URL(string: "https://aimsmobilepay.com"),
+                  web.scheme == "https",
+                  web.host == "aimsmobilepay.com" else { return }
+            UIApplication.shared.open(web)
         }
     }
 

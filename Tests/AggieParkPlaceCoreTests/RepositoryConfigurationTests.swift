@@ -179,11 +179,175 @@ struct RepositoryConfigurationTests {
     }
 
     @Test
-    func firebaseGeoPointsStayExplicitlyQualified() throws {
-        let source = try source("TicketManager.swift")
-        #expect(source.contains("as? FirebaseFirestore.GeoPoint"))
-        #expect(source.contains("\"location\": FirebaseFirestore.GeoPoint("))
-        #expect(source.components(separatedBy: "FirebaseFirestore.GeoPoint").count - 1 == 2)
+    func productionSourcesContainNoNetworkBackendActivationPath() throws {
+        let production = try productionSwiftInventory()
+            .map(source)
+            .joined(separator: "\n")
+        let networkBackendTokens = [
+            "URLSession",
+            "URLRequest",
+            "NSURLConnection",
+            "NWConnection",
+            "NWListener",
+            "NWBrowser",
+            "WebSocket",
+            "import Network",
+            "import CloudKit",
+            "CKContainer",
+            "Data(contentsOf:",
+            "String(contentsOf:"
+        ]
+        for token in networkBackendTokens {
+            #expect(!production.contains(token), "Production network path found: \(token)")
+        }
+
+        let normalized = production.replacingOccurrences(
+            of: #"\s+"#,
+            with: " ",
+            options: .regularExpression
+        )
+        let backendConformance = #"(?:class|struct|actor|enum|extension|protocol)\s+(?!EnforcementBackend\b)[^{}]*:\s*[^{}]*\bEnforcementBackend\b"#
+        #expect(
+            normalized.range(of: backendConformance, options: .regularExpression) == nil,
+            "The base target must not contain a concrete or derived enforcement backend"
+        )
+        #expect(production.contains("static let backend: EnforcementBackend? = nil"))
+    }
+
+    @Test
+    func repositoryTracksDependencyLocksAndIgnoresLocalSecretArtifacts() throws {
+        let ignoredLines = Set(
+            try source(".gitignore")
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+        )
+
+        #expect(!ignoredLines.contains("Package.resolved"))
+        for pattern in [
+            ".claude/",
+            ".env",
+            ".env.*",
+            "!.env.example",
+            "Secrets.xcconfig",
+            "AuthKey_*.p8",
+            "*.p12",
+            "*.mobileprovision"
+        ] {
+            #expect(ignoredLines.contains(pattern), ".gitignore missing \(pattern)")
+        }
+
+        let project = try source("AggieParkPlace.xcodeproj/project.pbxproj")
+        let package = try source("Package.swift")
+        let hasRemoteDependency = project.contains("XCRemoteSwiftPackageReference")
+            || containsRemotePackageDeclaration(package)
+        if hasRemoteDependency {
+            let lockfileCandidates = [
+                repositoryRoot.appendingPathComponent("Package.resolved"),
+                repositoryRoot.appendingPathComponent(
+                    "AggieParkPlace.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+                )
+            ]
+            #expect(
+                lockfileCandidates.contains { FileManager.default.fileExists(atPath: $0.path) },
+                "Remote dependencies require a checked-in Package.resolved"
+            )
+        }
+    }
+
+    @Test
+    func remoteDependencyDetectionCoversMultilineAndRegistryDeclarations() {
+        #expect(containsRemotePackageDeclaration("""
+        dependencies: [
+            .package(
+                url: "https://example.com/example-package.git",
+                from: "1.0.0"
+            )
+        ]
+        """))
+        #expect(containsRemotePackageDeclaration("""
+        dependencies: [
+            .package(
+                id: "com.example.example-package",
+                from: "1.0.0"
+            )
+        ]
+        """))
+        #expect(!containsRemotePackageDeclaration("""
+        dependencies: [
+            .package(path: "../LocalPackage")
+        ]
+        """))
+    }
+
+    @Test
+    func securityPolicyProvidesAPrivateDataMinimizingReportPath() throws {
+        let policy = try source("SECURITY.md")
+        let disclaimers = try source("DISCLAIMERS")
+
+        for phrase in [
+            "mixinzh@outlook.com",
+            "Do not open a public issue",
+            "Do not include real user location data",
+            "latest commit on `main`",
+            "coordinated disclosure"
+        ] {
+            #expect(
+                policy.localizedCaseInsensitiveContains(phrase),
+                "SECURITY.md missing \(phrase)"
+            )
+        }
+        #expect(!disclaimers.localizedCaseInsensitiveContains("bugs or security concerns"))
+        #expect(disclaimers.contains("Open a public issue for non-security bugs"))
+    }
+
+    @Test
+    func githubVerificationIsReadOnlyAndPinsEveryActionByFullCommit() throws {
+        let workflow = try source(".github/workflows/verify.yml")
+
+        #expect(workflow.contains("pull_request:"))
+        #expect(workflow.contains("push:"))
+        #expect(workflow.contains("contents: read"))
+        #expect(workflow.contains("persist-credentials: false"))
+        #expect(workflow.contains("Require a tracked lockfile for remote packages"))
+        #expect(workflow.contains("git ls-files -- Package.resolved"))
+        #expect(workflow.contains("Run app-hosted tests"))
+        #expect(workflow.contains("name=iPhone 17 Pro"))
+        #expect(workflow.contains("DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer"))
+        #expect(workflow.contains("OS=26.5"))
+        #expect(workflow.contains("--disable-automatic-resolution"))
+        #expect(workflow.contains("-disableAutomaticPackageResolution"))
+        #expect(workflow.contains("-onlyUsePackageVersionsFromResolvedFile"))
+        #expect(workflow.contains("-parallel-testing-enabled NO"))
+        #expect(!workflow.contains("pull_request_target:"))
+
+        let actionLines = workflow.split(separator: "\n").filter {
+            $0.contains("uses:")
+        }
+        #expect(!actionLines.isEmpty)
+        for line in actionLines {
+            let action = line.split(separator: "@", maxSplits: 1)
+            #expect(action.count == 2, "Action is not pinned: \(line)")
+            guard action.count == 2 else { continue }
+            let reference = action[1].split(whereSeparator: { $0.isWhitespace })[0]
+            #expect(reference.count == 40, "Action needs a full commit SHA: \(line)")
+            #expect(
+                reference.allSatisfy { $0.isHexDigit },
+                "Action reference is not a commit SHA: \(line)"
+            )
+        }
+
+        let dependabot = try source(".github/dependabot.yml")
+        #expect(dependabot.contains("package-ecosystem: \"github-actions\""))
+        #expect(dependabot.contains("package-ecosystem: \"swift\""))
+    }
+
+    @Test
+    func paymentHandoffUsesPinnedHTTPSInsteadOfAHijackableCustomScheme() throws {
+        let appSource = try source("AggieParkPlaceApp.swift")
+
+        #expect(appSource.contains("https://aimsmobilepay.com"))
+        #expect(!appSource.contains("aimsmobilepay://"))
     }
 
     @Test
@@ -209,13 +373,16 @@ struct RepositoryConfigurationTests {
             "Send test notification",
             "Time Sensitive",
             "Scheduled Summary",
-            "FirebaseCore",
-            "FirebaseFirestore"
+            "fails closed",
+            "authenticated",
+            "attested"
         ] {
             #expect(readme.localizedCaseInsensitiveContains(phrase), "README missing \(phrase)")
         }
         #expect(!readme.contains("19 campus regions"))
         #expect(!readme.contains("150 m"))
+        #expect(!readme.contains("FirebaseCore"))
+        #expect(!readme.contains("FirebaseFirestore"))
         #expect(!readme.contains("FirebaseFirestoreSwift"))
     }
 
@@ -231,6 +398,13 @@ struct RepositoryConfigurationTests {
             contentsOf: repositoryRoot.appendingPathComponent(path),
             encoding: .utf8
         )
+    }
+
+    private func containsRemotePackageDeclaration(_ manifest: String) -> Bool {
+        manifest.range(
+            of: #"\.package\s*\(\s*(?:url|id)\s*:"#,
+            options: .regularExpression
+        ) != nil
     }
 
     private func plist(_ path: String) throws -> [String: Any] {

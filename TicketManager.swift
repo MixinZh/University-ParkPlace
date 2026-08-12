@@ -2,11 +2,6 @@ import CoreLocation
 import Foundation
 import SwiftUI
 
-#if canImport(FirebaseCore) && canImport(FirebaseFirestore)
-import FirebaseCore
-import FirebaseFirestore
-#endif
-
 @MainActor
 protocol TicketManaging: AnyObject {
     var recentReportCount: Int { get }
@@ -34,15 +29,8 @@ protocol EnforcementBackend: EnforcementReportWriting {
 }
 
 @MainActor
-enum EnforcementBackendFactory {
-    static func make() -> EnforcementBackend? {
-        #if canImport(FirebaseCore) && canImport(FirebaseFirestore)
-        guard FirebaseApp.app() != nil else { return nil }
-        return FirestoreEnforcementBackend(db: Firestore.firestore())
-        #else
-        return nil
-        #endif
-    }
+enum ProductionEnforcementConfiguration {
+    static let backend: EnforcementBackend? = nil
 }
 
 @MainActor
@@ -105,17 +93,6 @@ final class TicketManager: ObservableObject, TicketManaging {
 
     func configure(
         locationProvider: EnforcementLocationProviding,
-        alertPresenter: EnforcementAlertPresenting
-    ) {
-        configure(
-            locationProvider: locationProvider,
-            alertPresenter: alertPresenter,
-            backend: nil
-        )
-    }
-
-    func configure(
-        locationProvider: EnforcementLocationProviding,
         alertPresenter: EnforcementAlertPresenting,
         backend: EnforcementBackend?
     ) {
@@ -130,9 +107,8 @@ final class TicketManager: ObservableObject, TicketManaging {
         guard isConfigured,
               !isBootstrapped,
               let locationProvider,
-              let alertPresenter,
-              let backend = configuredBackend
-                ?? EnforcementBackendFactory.make() else { return }
+              let alertPresenter else { return }
+        guard let backend = configuredBackend else { return }
 
         self.backend = backend
         let submissionCoordinator = EnforcementSubmissionCoordinator(
@@ -242,111 +218,3 @@ final class TicketManager: ObservableObject, TicketManaging {
             && !value.contains("/")
     }
 }
-
-#if canImport(FirebaseCore) && canImport(FirebaseFirestore)
-private enum FirestoreEnforcementAdapterIssue: Error {
-    case invalidReservation
-    case writeRejected
-}
-
-@MainActor
-private final class FirestoreListenerToken: EnforcementListenerCancelling {
-    private let registration: ListenerRegistration
-
-    init(registration: ListenerRegistration) {
-        self.registration = registration
-    }
-
-    func cancel() {
-        registration.remove()
-    }
-}
-
-@MainActor
-private final class FirestoreEnforcementBackend: EnforcementBackend {
-    private let db: Firestore
-    private let reportCollection = "ticket_reports"
-    private let campusID = "ucdavis"
-    private var reservedReferences: [String: DocumentReference] = [:]
-
-    init(db: Firestore) {
-        self.db = db
-    }
-
-    func reserveDocumentID() -> String {
-        let reference = db.collection(reportCollection).document()
-        reservedReferences[reference.documentID] = reference
-        return reference.documentID
-    }
-
-    func enqueue(
-        _ report: PendingEnforcementReport,
-        documentID: String,
-        completion: @escaping (EnforcementWriteResult) -> Void
-    ) throws {
-        guard let reference = reservedReferences.removeValue(
-            forKey: documentID
-        ) else {
-            throw FirestoreEnforcementAdapterIssue.invalidReservation
-        }
-        let data: [String: Any] = [
-            "location": FirebaseFirestore.GeoPoint(
-                latitude: report.coordinate.latitude,
-                longitude: report.coordinate.longitude
-            ),
-            "timestamp": FieldValue.serverTimestamp(),
-            "reporterID": report.reporterID,
-            "campus": report.campusID
-        ]
-        reference.setData(data) { error in
-            completion(error == nil ? .acknowledged : .rejected)
-        }
-    }
-
-    func startListening(
-        onSnapshot: @escaping (EnforcementSnapshotInput) -> Void,
-        onIssue: @escaping () -> Void
-    ) -> EnforcementListenerCancelling {
-        let registration = db.collection(reportCollection)
-            .whereField("campus", isEqualTo: campusID)
-            .order(by: "timestamp", descending: true)
-            .limit(to: 50)
-            .addSnapshotListener { snapshot, _ in
-                guard let snapshot else {
-                    onIssue()
-                    return
-                }
-                let reports = snapshot.documents.map(Self.record)
-                let addedReports = snapshot.documentChanges
-                    .filter { change in change.type == .added }
-                    .map { change in Self.record(change.document) }
-                onSnapshot(
-                    EnforcementSnapshotInput(
-                        reports: reports,
-                        addedReports: addedReports,
-                        isFromCache: snapshot.metadata.isFromCache
-                    )
-                )
-            }
-        return FirestoreListenerToken(registration: registration)
-    }
-
-    private static func record(
-        _ document: QueryDocumentSnapshot
-    ) -> EnforcementReportRecord {
-        let data = document.data(with: .estimate)
-        let location = data["location"] as? FirebaseFirestore.GeoPoint
-        let timestamp = data["timestamp"] as? FirebaseCore.Timestamp
-        return EnforcementReportRecord(
-            id: document.documentID,
-            coordinate: GeoPoint(
-                latitude: location?.latitude ?? .nan,
-                longitude: location?.longitude ?? .nan
-            ),
-            timestamp: timestamp?.dateValue()
-                ?? Date(timeIntervalSince1970: .nan),
-            reporterID: data["reporterID"] as? String ?? ""
-        )
-    }
-}
-#endif

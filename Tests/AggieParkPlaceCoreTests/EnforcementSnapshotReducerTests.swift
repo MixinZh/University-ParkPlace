@@ -503,7 +503,7 @@ struct EnforcementSnapshotReducerTests {
     }
 
     @Test
-    func invalidRecordFieldsNeverReachFeedOrAlertButConsumeNonemptyIDs() {
+    func invalidRecordFieldsNeverReachFeedOrAlertAndOnlyValidIDsAreRetained() {
         var reducer = primedReducer()
         let invalid = [
             makeReport(
@@ -517,7 +517,8 @@ struct EnforcementSnapshotReducerTests {
             ),
             makeReport(id: "bad-reporter", metersEast: 100, reporterID: ""),
             makeReport(id: "   ", metersEast: 100),
-            makeReport(id: "path/segment", metersEast: 100)
+            makeReport(id: "path/segment", metersEast: 100),
+            makeReport(id: String(repeating: "x", count: 257), metersEast: 100)
         ]
         let result = reducer.consume(
             input(reports: invalid, added: invalid),
@@ -527,7 +528,55 @@ struct EnforcementSnapshotReducerTests {
         )
         #expect(result.visibleReports.isEmpty)
         #expect(result.nearbyAlertCount == 0)
-        #expect(reducer.seenKeyCount == 5)
+        #expect(reducer.seenKeyCount == 3)
+    }
+
+    @Test
+    func seenKeyCapacityBoundsRetentionAndOverflowFailsClosedUntilExpiry() {
+        var reducer = primedReducer()
+        let reports = (0...EnforcementSnapshotReducer.maximumSeenKeyCount).map { index in
+            makeReport(id: String(format: "id-%04d", index), metersEast: 100)
+        }
+        let overflow = reports.last!
+
+        let cached = reducer.consume(
+            input(reports: reports, added: reports, cache: true),
+            now: now,
+            localReporterID: "me",
+            userCoordinate: campus
+        )
+        #expect(cached.nearbyAlertCount == 0)
+        #expect(
+            reducer.seenKeyCount == EnforcementSnapshotReducer.maximumSeenKeyCount
+        )
+
+        let replay = reducer.consume(
+            input(reports: [overflow], added: [overflow]),
+            now: now.addingTimeInterval(1),
+            localReporterID: "me",
+            userCoordinate: campus
+        )
+        #expect(replay.visibleReports == [overflow])
+        #expect(replay.nearbyAlertCount == 0)
+        #expect(
+            reducer.seenKeyCount == EnforcementSnapshotReducer.maximumSeenKeyCount
+        )
+
+        let afterExpiry = now.addingTimeInterval(1_800.001)
+        let freshOverflow = makeReport(
+            id: overflow.id,
+            metersEast: 100,
+            timestamp: afterExpiry
+        )
+        let admitted = reducer.consume(
+            input(reports: [freshOverflow], added: [freshOverflow]),
+            now: afterExpiry,
+            localReporterID: "me",
+            userCoordinate: campus
+        )
+        #expect(admitted.visibleReports == [freshOverflow])
+        #expect(admitted.nearbyAlertCount == 1)
+        #expect(reducer.seenKeyCount == 1)
     }
 
     @Test
