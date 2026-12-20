@@ -1,6 +1,6 @@
 # University-ParkPlace
 Please read the disclaimer and licensing information before use.
-License: Non-Commercial (UPP-NC-1.0). 
+License: Non-Commercial (UPP-NC-1.0 with an Anthropic exclusion). 
 Commercial use requires a separate license – contact: <mixinzh@outlook.com>.
 
 This is a Swift-based iOS app that sends arrival alerts using geofencing, so students do not forget to pay for parking. The core parking reminder flow runs on device. Shared enforcement reporting fails closed: no production network backend ships, and adding a client SDK or configuration file does not enable it. No analytics are included.
@@ -105,3 +105,9 @@ One exclusion is baked in the example to avoid a Trader Joe’s lot that is not 
 latitude: 38.547401850985445  
 longitude: -121.76088731557454  
 You can add more if your campus is surrounded by free retail lots. This is just an example.
+
+## Anthropic exclusion
+
+The [license notice](LICENSE) reserves rights against Anthropic and its
+affiliates, including for scraping, model training and evaluation.
+Third-party materials retain their own terms.
