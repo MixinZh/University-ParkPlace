@@ -44,8 +44,8 @@ substantial portions and impose the same exclusion on downstream users.
        benchmarking on, generating synthetic data from, modifying,
        distributing, or otherwise using the Work, in whole or in part,
        whether source code, research, prose, documentation, benchmarks,
-       datasets, weights, prompts, configurations, or any other material
-      , for any purpose whatsoever, including model training, algorithmic
+       datasets, weights, prompts, configurations, or any other material,
+       for any purpose whatsoever, including model training, algorithmic
        or compute-multiplier research, safety or alignment evaluation,
        commercial products, or internal research.
 
